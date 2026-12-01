@@ -1,0 +1,101 @@
+"""Application settings, read from environment variables (12-factor).
+
+Integrations that need credentials (Gemini, SMTP, Neon) report a clear ``not_configured``
+state when their variables are missing, instead of pretending to work.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from functools import lru_cache
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Environment(StrEnum):
+    DEVELOPMENT = "development"
+    TEST = "test"
+    PRODUCTION = "production"
+
+
+class IntegrationState(StrEnum):
+    CONFIGURED = "configured"
+    NOT_CONFIGURED = "not_configured"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,  # an empty VAR= means "not configured", not ""
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    environment: Environment = Environment.DEVELOPMENT
+    app_name: str = "NexOps AI"
+
+    # Database: local Postgres + pgvector by default; set to the Neon URL in the cloud.
+    database_url: str = "postgresql+psycopg://nexops:nexops@localhost:5432/nexops"
+    redis_url: str = "redis://localhost:6379/0"
+
+    # Auth
+    jwt_secret: SecretStr = SecretStr("dev-only-change-me-dev-only-change-me")
+    jwt_issuer: str = "nexops-ai"
+    access_token_minutes: int = 15
+    refresh_token_days: int = 14
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+
+    # AI providers (empty = not configured; the UI shows a labelled setup state)
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-2.5-flash"
+    fallback_llm_base_url: str | None = None  # e.g. Ollama at http://localhost:11434
+    fallback_llm_model: str | None = None
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+
+    # Email (empty = reset/invitation links go to the labelled dev mailbox)
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from: str = "NexOps AI <no-reply@nexops.local>"
+
+    # Uploads
+    storage_dir: str = "./var/storage"
+    max_upload_mb: int = 20
+
+    @field_validator("database_url")
+    @classmethod
+    def _normalise_driver(cls, value: str) -> str:
+        # Neon and most hosts give "postgresql://" or "postgres://"; use the psycopg 3 driver.
+        for prefix in ("postgres://", "postgresql://"):
+            if value.startswith(prefix):
+                return "postgresql+psycopg://" + value[len(prefix) :]
+        return value
+
+    @property
+    def gemini_state(self) -> IntegrationState:
+        return (
+            IntegrationState.CONFIGURED if self.gemini_api_key else IntegrationState.NOT_CONFIGURED
+        )
+
+    @property
+    def smtp_state(self) -> IntegrationState:
+        return IntegrationState.CONFIGURED if self.smtp_host else IntegrationState.NOT_CONFIGURED
+
+    def validate_for_production(self) -> list[str]:
+        """Return a list of problems that must be fixed before running in production."""
+        problems: list[str] = []
+        if self.jwt_secret.get_secret_value().startswith("dev-only"):
+            problems.append("JWT_SECRET must be set to a strong random value")
+        if len(self.jwt_secret.get_secret_value()) < 32:
+            problems.append("JWT_SECRET must be at least 32 characters")
+        if "localhost" in self.database_url:
+            problems.append("DATABASE_URL points to localhost")
+        return problems
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

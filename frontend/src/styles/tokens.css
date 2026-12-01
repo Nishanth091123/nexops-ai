@@ -1,0 +1,38 @@
+/*
+ * NexOps AI design tokens. Single source of truth, documented in docs/design-system/README.md.
+ * `static` keeps every variable in the CSS output (charts read them at runtime).
+ * Tailwind v4 turns every --color-* / --font-* / --radius-* below into utilities
+ * (bg-surface, text-ai-soft, border-border, rounded-card, font-mono, ...).
+ */
+@theme static {
+  --color-bg: #0b1230;
+  --color-surface: #121a3f;
+  --color-surface-2: #18224d;
+  --color-border: #24305e;
+
+  --color-text: #e6eaf5;
+  --color-text-muted: #9aa4c7;
+  --color-text-subtle: #6b76a0; /* non-text only: below 4.5:1 */
+
+  --color-primary: #3b82f6;
+  --color-primary-strong: #2563eb;
+  --color-primary-soft: #93c5fd;
+  --color-ai: #8b5cf6;
+  --color-ai-strong: #7c3aed;
+  --color-ai-soft: #c4b5fd;
+  --color-teal: #14b8a6;
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-danger: #ef4444;
+  --color-danger-soft: #fca5a5;
+
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-panel: 14px;
+
+  --text-kpi: 2.25rem;
+  --text-kpi--line-height: 2.5rem;
+}

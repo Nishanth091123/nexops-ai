@@ -1,0 +1,2238 @@
+openapi: 3.1.0
+info:
+  title: NexOps AI API
+  version: 0.1.0
+  summary: AI-powered IT Service Management and intelligent IT operations platform.
+  description: |
+    Contract for the 7-day delivery scope (see docs/architecture/stage-1.md).
+    Conventions:
+    - All endpoints live under `/api/v1` and return JSON unless stated.
+    - Authentication: `Authorization: Bearer <access JWT>` (15 min). The refresh token is an
+      HttpOnly, Secure, SameSite=Strict cookie, used only by `/auth/refresh`, which also requires
+      the `X-CSRF-Token` header.
+    - Authorization: each operation lists its required permission in `x-permission`.
+      `self` = any signed-in user acting on their own data; `public` = no auth.
+    - Errors use the `Error` schema (except `/health/ready`, whose 503 body lists failing checks).
+      Every response carries `X-Request-ID`.
+    - Lists use cursor pagination (`cursor`, `limit` <= 100) and return `next_cursor`.
+    - Create and automation endpoints accept an `Idempotency-Key` header.
+    - Data created by the synthetic generator is flagged `is_synthetic: true`.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - { name: Auth }
+  - { name: Users }
+  - { name: Tickets }
+  - { name: Ticket Intelligence }
+  - { name: Knowledge }
+  - { name: Copilot }
+  - { name: Automation }
+  - { name: Predictions }
+  - { name: Dashboard }
+  - { name: Admin }
+  - { name: Audit }
+  - { name: Notifications }
+  - { name: Platform }
+
+paths:
+  # ------------------------------------------------------------------ Auth
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      security: []
+      x-permission: public
+      summary: Sign in with email and password; sets the refresh cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "423": { $ref: "#/components/responses/Locked" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshToken
+      security: []
+      x-permission: public
+      summary: Rotate the refresh cookie and issue a new access token. Reuse of an old token revokes the session family.
+      parameters:
+        - { name: X-CSRF-Token, in: header, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: New tokens
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      x-permission: self
+      summary: Revoke the current session and clear the refresh cookie.
+      responses:
+        "204": { description: Signed out }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/me:
+    get:
+      tags: [Auth]
+      operationId: getCurrentUser
+      x-permission: self
+      responses:
+        "200":
+          description: The signed-in user with roles and effective permissions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurrentUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    patch:
+      tags: [Auth]
+      operationId: updateProfile
+      x-permission: self
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProfileUpdate" }
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurrentUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /auth/password/change:
+    post:
+      tags: [Auth]
+      operationId: changePassword
+      x-permission: self
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string, format: password }
+                new_password: { $ref: "#/components/schemas/NewPassword" }
+      responses:
+        "204": { description: Changed; other sessions are revoked }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/password-reset/request:
+    post:
+      tags: [Auth]
+      operationId: requestPasswordReset
+      security: []
+      x-permission: public
+      summary: Always returns 202 so the response does not reveal whether an email exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "202": { description: "If the account exists, a reset link was sent (or placed in the labelled dev mailbox when SMTP is not configured)" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /auth/password-reset/confirm:
+    post:
+      tags: [Auth]
+      operationId: confirmPasswordReset
+      security: []
+      x-permission: public
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, new_password]
+              properties:
+                token: { type: string, minLength: 32 }
+                new_password: { $ref: "#/components/schemas/NewPassword" }
+      responses:
+        "204": { description: Password set; all sessions revoked }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /auth/invitations/accept:
+    post:
+      tags: [Auth]
+      operationId: acceptInvitation
+      security: []
+      x-permission: public
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, full_name, password]
+              properties:
+                token: { type: string, minLength: 32 }
+                full_name: { type: string, minLength: 1, maxLength: 200 }
+                password: { $ref: "#/components/schemas/NewPassword" }
+      responses:
+        "200":
+          description: Account activated and signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /auth/sessions:
+    get:
+      tags: [Auth]
+      operationId: listMySessions
+      x-permission: self
+      responses:
+        "200":
+          description: Active sessions of the current user
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/sessions/{session_id}:
+    delete:
+      tags: [Auth]
+      operationId: revokeSession
+      x-permission: self
+      parameters: [{ $ref: "#/components/parameters/SessionId" }]
+      responses:
+        "204": { description: Revoked }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ------------------------------------------------------------------ Users, roles, departments
+  /users:
+    get:
+      tags: [Users]
+      operationId: listUsers
+      x-permission: user.manage
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: role, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/UserStatus" } }
+      responses:
+        "200":
+          description: Page of users
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserPage" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /users/invitations:
+    post:
+      tags: [Users]
+      operationId: inviteUser
+      x-permission: user.manage
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InviteRequest" }
+      responses:
+        "201":
+          description: Invited (status `invited`) and invitation sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /users/{user_id}:
+    get:
+      tags: [Users]
+      operationId: getUser
+      x-permission: user.manage
+      parameters: [{ $ref: "#/components/parameters/UserId" }]
+      responses:
+        "200":
+          description: User
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Users]
+      operationId: updateUser
+      x-permission: user.manage
+      summary: Change name, department, roles or status (disable). Admins cannot remove their own admin role.
+      parameters: [{ $ref: "#/components/parameters/UserId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserUpdate" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /roles:
+    get:
+      tags: [Users]
+      operationId: listRoles
+      x-permission: role.manage
+      responses:
+        "200":
+          description: Roles with permissions
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Role" }
+    post:
+      tags: [Users]
+      operationId: createRole
+      x-permission: role.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Role" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /roles/{role_id}:
+    put:
+      tags: [Users]
+      operationId: updateRole
+      x-permission: role.manage
+      summary: Built-in roles cannot be renamed or lose their permissions.
+      parameters: [{ $ref: "#/components/parameters/RoleId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Role" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /permissions:
+    get:
+      tags: [Users]
+      operationId: listPermissions
+      x-permission: role.manage
+      responses:
+        "200":
+          description: Permission catalogue
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [code, description]
+                  properties:
+                    code: { type: string }
+                    description: { type: string }
+  /departments:
+    get:
+      tags: [Users]
+      operationId: listDepartments
+      x-permission: self
+      responses:
+        "200":
+          description: Departments
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Department" }
+    post:
+      tags: [Users]
+      operationId: createDepartment
+      x-permission: department.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DepartmentInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Department" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ------------------------------------------------------------------ Tickets
+  /tickets:
+    get:
+      tags: [Tickets]
+      operationId: listTickets
+      x-permission: ticket.read.own | ticket.read.all
+      summary: Employees see only their own tickets; engineers and admins see all in the tenant.
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: status, in: query, schema: { type: array, items: { $ref: "#/components/schemas/TicketStatus" } }, style: form, explode: true }
+        - { name: priority, in: query, schema: { type: array, items: { $ref: "#/components/schemas/Priority" } }, style: form, explode: true }
+        - { name: category_id, in: query, schema: { type: string, format: uuid } }
+        - { name: assignee_id, in: query, schema: { type: string, description: "UUID or `me` or `none`" } }
+        - { name: group_id, in: query, schema: { type: string, format: uuid } }
+        - { name: sla, in: query, schema: { type: string, enum: [breached, at_risk, ok] } }
+        - { name: sort, in: query, schema: { type: string, enum: [created_at, -created_at, priority, resolution_due_at], default: -created_at } }
+      responses:
+        "200":
+          description: Page of tickets
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Tickets]
+      operationId: createTicket
+      x-permission: ticket.create
+      summary: Creates the ticket, computes SLA due times, records history + audit, and queues AI triage.
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TicketCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketDetail" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /tickets/{ticket_id}:
+    get:
+      tags: [Tickets]
+      operationId: getTicket
+      x-permission: ticket.read.own | ticket.read.all
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      responses:
+        "200":
+          description: Ticket with comments (internal notes only for permitted users), attachments, AI suggestions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Tickets]
+      operationId: updateTicket
+      x-permission: ticket.update
+      summary: Edit fields. Status changes must follow the allowed transitions; category/priority edits mark the AI value as overridden.
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TicketUpdate" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketDetail" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /tickets/{ticket_id}/assign:
+    post:
+      tags: [Tickets]
+      operationId: assignTicket
+      x-permission: ticket.assign
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                assignee_id: { type: [string, "null"], format: uuid }
+                assignment_group_id: { type: [string, "null"], format: uuid }
+      responses:
+        "200":
+          description: Assigned; assignee notified
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /tickets/{ticket_id}/escalate:
+    post:
+      tags: [Tickets]
+      operationId: escalateTicket
+      x-permission: ticket.update | self
+      summary: Requesters may escalate their own open ticket once; engineers any time.
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 2000 }
+      responses:
+        "200":
+          description: Escalated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketDetail" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /tickets/{ticket_id}/resolve:
+    post:
+      tags: [Tickets]
+      operationId: resolveTicket
+      x-permission: ticket.update
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution_notes]
+              properties:
+                resolution_notes: { type: string, minLength: 5, maxLength: 10000 }
+                used_suggestion_id: { type: [string, "null"], format: uuid }
+      responses:
+        "200":
+          description: Resolved; requester asked to rate
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketDetail" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /tickets/{ticket_id}/reopen:
+    post:
+      tags: [Tickets]
+      operationId: reopenTicket
+      x-permission: ticket.update | self
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 2000 }
+      responses:
+        "200":
+          description: Reopened (back to in_progress)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketDetail" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /tickets/{ticket_id}/rating:
+    put:
+      tags: [Tickets]
+      operationId: rateTicket
+      x-permission: self
+      summary: Only the requester, only after resolution.
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [score]
+              properties:
+                score: { type: integer, minimum: 1, maximum: 5 }
+                comment: { type: [string, "null"], maxLength: 2000 }
+      responses:
+        "204": { description: Saved }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /tickets/{ticket_id}/comments:
+    post:
+      tags: [Tickets]
+      operationId: addComment
+      x-permission: ticket.read.own | ticket.update
+      summary: "`is_internal: true` requires ticket.note.internal."
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 10000 }
+                is_internal: { type: boolean, default: false }
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /tickets/{ticket_id}/attachments:
+    post:
+      tags: [Tickets]
+      operationId: uploadAttachment
+      x-permission: ticket.read.own | ticket.update
+      summary: Max 20 MB; type checked by content (PNG, JPEG, PDF, TXT, LOG, DOCX, XLSX, ZIP).
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Attachment" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /tickets/{ticket_id}/attachments/{attachment_id}:
+    get:
+      tags: [Tickets]
+      operationId: downloadAttachment
+      x-permission: ticket.read.own | ticket.read.all
+      parameters:
+        - $ref: "#/components/parameters/TicketId"
+        - { name: attachment_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: File, served with Content-Disposition attachment
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /tickets/{ticket_id}/history:
+    get:
+      tags: [Tickets]
+      operationId: getTicketHistory
+      x-permission: ticket.read.own | ticket.read.all
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      responses:
+        "200":
+          description: Chronological change log
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/HistoryEntry" }
+  /tickets/{ticket_id}/related:
+    get:
+      tags: [Ticket Intelligence]
+      operationId: getRelatedTickets
+      x-permission: ticket.read.all
+      summary: Linked tickets plus similar tickets found by embedding search, with similarity scores.
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      responses:
+        "200":
+          description: Related and similar tickets
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/RelatedTicket" }
+    post:
+      tags: [Ticket Intelligence]
+      operationId: linkTickets
+      x-permission: ticket.update
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_ticket_id, link_type]
+              properties:
+                target_ticket_id: { type: string, format: uuid }
+                link_type: { type: string, enum: [duplicate_of, related_to, caused_by] }
+      responses:
+        "201": { description: Linked }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /ticket-categories:
+    get:
+      tags: [Tickets]
+      operationId: listCategories
+      x-permission: self
+      responses:
+        "200":
+          description: Categories with nested subcategories
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Category" }
+  /assignment-groups:
+    get:
+      tags: [Tickets]
+      operationId: listAssignmentGroups
+      x-permission: ticket.read.all
+      responses:
+        "200":
+          description: Groups with members
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AssignmentGroup" }
+
+  # ------------------------------------------------------------------ Ticket Intelligence
+  /ai/tickets/classify:
+    post:
+      tags: [Ticket Intelligence]
+      operationId: previewClassification
+      x-permission: ticket.create
+      summary: Live preview while typing (debounced). Does not save anything.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, description]
+              properties:
+                title: { type: string, maxLength: 200 }
+                description: { type: string, maxLength: 10000 }
+      responses:
+        "200":
+          description: Suggested fields with reasons and confidence
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClassificationSuggestion" }
+        "503": { $ref: "#/components/responses/AiUnavailable" }
+  /tickets/{ticket_id}/suggestions:
+    get:
+      tags: [Ticket Intelligence]
+      operationId: listTicketSuggestions
+      x-permission: ticket.read.all
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      responses:
+        "200":
+          description: AI suggestions for the ticket
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Suggestion" }
+  /tickets/{ticket_id}/suggestions/solution:
+    post:
+      tags: [Ticket Intelligence]
+      operationId: generateSolution
+      x-permission: ticket.update
+      summary: Generate solution steps from the knowledge base and similar resolved tickets, with citations.
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      responses:
+        "201":
+          description: Solution suggestion
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Suggestion" }
+        "503": { $ref: "#/components/responses/AiUnavailable" }
+  /suggestions/{suggestion_id}/decision:
+    post:
+      tags: [Ticket Intelligence]
+      operationId: decideSuggestion
+      x-permission: ai.override
+      summary: Accept, override (with corrected values) or reject an AI suggestion. Stored as feedback.
+      parameters:
+        - { name: suggestion_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [accept, override, reject] }
+                override: { $ref: "#/components/schemas/ClassificationFields" }
+                reason: { type: [string, "null"], maxLength: 1000 }
+      responses:
+        "200":
+          description: Recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Suggestion" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ------------------------------------------------------------------ Knowledge
+  /kb/articles:
+    get:
+      tags: [Knowledge]
+      operationId: listArticles
+      x-permission: kb.read
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - { name: category_id, in: query, schema: { type: string, format: uuid } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+      responses:
+        "200":
+          description: Articles visible to the caller
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArticlePage" }
+    post:
+      tags: [Knowledge]
+      operationId: createArticle
+      x-permission: kb.write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArticleInput" }
+      responses:
+        "201":
+          description: Created and queued for indexing
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Article" }
+  /kb/articles/{article_id}:
+    get:
+      tags: [Knowledge]
+      operationId: getArticle
+      x-permission: kb.read
+      parameters: [{ $ref: "#/components/parameters/ArticleId" }]
+      responses:
+        "200":
+          description: Article
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Article" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Knowledge]
+      operationId: updateArticle
+      x-permission: kb.write
+      parameters: [{ $ref: "#/components/parameters/ArticleId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArticleInput" }
+      responses:
+        "200":
+          description: Updated and re-indexed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Article" }
+    delete:
+      tags: [Knowledge]
+      operationId: archiveArticle
+      x-permission: kb.write
+      parameters: [{ $ref: "#/components/parameters/ArticleId" }]
+      responses:
+        "204": { description: Archived and removed from search }
+  /kb/documents:
+    post:
+      tags: [Knowledge]
+      operationId: uploadDocument
+      x-permission: kb.write
+      summary: Upload PDF, DOCX, TXT or MD (max 20 MB). Creates an article and queues ingestion.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                title: { type: string, maxLength: 200 }
+                category_id: { type: string, format: uuid }
+                visibility: { type: string, enum: [all, it_staff], default: all }
+      responses:
+        "202":
+          description: Accepted; poll the status endpoint
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /kb/documents/{document_id}:
+    get:
+      tags: [Knowledge]
+      operationId: getDocumentStatus
+      x-permission: kb.write
+      parameters:
+        - { name: document_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Indexing status (uploaded, processing, ready, failed)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Document" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /kb/search:
+    post:
+      tags: [Knowledge]
+      operationId: searchKnowledge
+      x-permission: kb.read
+      summary: Hybrid search (pgvector + full-text) filtered by the caller's access.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: { type: string, minLength: 2, maxLength: 500 }
+                top_k: { type: integer, minimum: 1, maximum: 20, default: 5 }
+      responses:
+        "200":
+          description: Ranked passages with sources
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results, mode]
+                properties:
+                  mode: { type: string, enum: [hybrid, keyword_only], description: "keyword_only when the embedding model is unavailable" }
+                  results:
+                    type: array
+                    items: { $ref: "#/components/schemas/SearchHit" }
+  /kb/categories:
+    get:
+      tags: [Knowledge]
+      operationId: listKbCategories
+      x-permission: kb.read
+      responses:
+        "200":
+          description: Categories
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name]
+                  properties:
+                    id: { type: string, format: uuid }
+                    name: { type: string }
+  /kb/articles/{article_id}/rating:
+    put:
+      tags: [Knowledge]
+      operationId: rateArticle
+      x-permission: kb.read
+      parameters: [{ $ref: "#/components/parameters/ArticleId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rating]
+              properties:
+                rating: { type: integer, minimum: 1, maximum: 5 }
+                comment: { type: [string, "null"], maxLength: 2000 }
+      responses:
+        "204": { description: Saved }
+
+  # ------------------------------------------------------------------ Copilot
+  /copilot/conversations:
+    get:
+      tags: [Copilot]
+      operationId: listConversations
+      x-permission: copilot.use
+      responses:
+        "200":
+          description: The caller's conversations, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Conversation" }
+    post:
+      tags: [Copilot]
+      operationId: startConversation
+      x-permission: copilot.use
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ticket_id: { type: [string, "null"], format: uuid }
+      responses:
+        "201":
+          description: Started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Conversation" }
+  /copilot/conversations/{conversation_id}:
+    get:
+      tags: [Copilot]
+      operationId: getConversation
+      x-permission: copilot.use
+      parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+      responses:
+        "200":
+          description: Conversation with messages
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConversationDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /copilot/conversations/{conversation_id}/messages:
+    post:
+      tags: [Copilot]
+      operationId: sendMessage
+      x-permission: copilot.use
+      summary: |
+        Streams the assistant reply as Server-Sent Events. Event types:
+        `step` (progress, e.g. "Searching knowledge base"), `token` (text delta),
+        `citation` (source), `action_proposal` (an automation request the user can submit for approval),
+        `done` (final message with verification label), `error`.
+      parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, minLength: 1, maxLength: 4000 }
+      responses:
+        "200":
+          description: SSE stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/AiUnavailable" }
+  /copilot/conversations/{conversation_id}/create-ticket:
+    post:
+      tags: [Copilot]
+      operationId: createTicketFromConversation
+      x-permission: ticket.create
+      summary: Escalate an unresolved conversation into a ticket with an AI-written summary.
+      parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+      responses:
+        "201":
+          description: Ticket created and linked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketDetail" }
+  /copilot/messages/{message_id}/feedback:
+    post:
+      tags: [Copilot]
+      operationId: sendMessageFeedback
+      x-permission: copilot.use
+      parameters:
+        - { name: message_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: integer, enum: [-1, 1] }
+                reason: { type: [string, "null"], maxLength: 1000 }
+      responses:
+        "204": { description: Saved }
+
+  # ------------------------------------------------------------------ Automation
+  /automation/workflows:
+    get:
+      tags: [Automation]
+      operationId: listWorkflows
+      x-permission: automation.request
+      responses:
+        "200":
+          description: Allowlisted workflows with parameter schemas, risk level and integration status
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Workflow" }
+  /automation/workflows/{workflow_id}:
+    patch:
+      tags: [Automation]
+      operationId: updateWorkflow
+      x-permission: automation.configure
+      summary: Enable or disable a workflow. New workflows can only be added in code.
+      parameters:
+        - { name: workflow_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+  /automation/requests:
+    get:
+      tags: [Automation]
+      operationId: listApprovalRequests
+      x-permission: automation.request
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, approved, rejected, expired, cancelled] } }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Requests (requesters see their own; approvers see all)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovalPage" }
+    post:
+      tags: [Automation]
+      operationId: requestAutomation
+      x-permission: automation.request
+      summary: Params are validated against the workflow schema; nothing runs until approved (read-only workflows excepted).
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workflow_key, params, justification]
+              properties:
+                workflow_key: { type: string }
+                ticket_id: { type: [string, "null"], format: uuid }
+                params: { type: object }
+                justification: { type: string, minLength: 5, maxLength: 2000 }
+      responses:
+        "201":
+          description: Request created (pending approval) or executed if read-only
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovalRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /automation/requests/{request_id}/approve:
+    post:
+      tags: [Automation]
+      operationId: approveRequest
+      x-permission: automation.approve
+      summary: The requester can never approve their own request.
+      parameters: [{ $ref: "#/components/parameters/RequestId" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                comment: { type: [string, "null"], maxLength: 2000 }
+      responses:
+        "200":
+          description: Approved and queued for execution
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovalRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /automation/requests/{request_id}/reject:
+    post:
+      tags: [Automation]
+      operationId: rejectRequest
+      x-permission: automation.approve
+      parameters: [{ $ref: "#/components/parameters/RequestId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [comment]
+              properties:
+                comment: { type: string, minLength: 3, maxLength: 2000 }
+      responses:
+        "200":
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovalRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /automation/executions:
+    get:
+      tags: [Automation]
+      operationId: listExecutions
+      x-permission: automation.request
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Execution history
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExecutionPage" }
+  /automation/executions/{execution_id}:
+    get:
+      tags: [Automation]
+      operationId: getExecution
+      x-permission: automation.request
+      parameters:
+        - { name: execution_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Execution with step logs
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Execution" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /automation/executions/{execution_id}/retry:
+    post:
+      tags: [Automation]
+      operationId: retryExecution
+      x-permission: automation.approve
+      summary: Retry a failed execution of an already approved request (steps are idempotent).
+      parameters:
+        - { name: execution_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "202":
+          description: Retry queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Execution" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ------------------------------------------------------------------ Predictions
+  /predictions/sla-risk:
+    get:
+      tags: [Predictions]
+      operationId: listSlaRisk
+      x-permission: analytics.view
+      summary: Open tickets ranked by predicted SLA-breach probability, with top contributing features.
+      parameters:
+        - { name: min_score, in: query, schema: { type: number, minimum: 0, maximum: 1, default: 0.5 } }
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: At-risk tickets, or `model_state` not_trained when no model is registered yet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SlaRiskList" }
+  /predictions/models:
+    get:
+      tags: [Predictions]
+      operationId: listModels
+      x-permission: analytics.view
+      responses:
+        "200":
+          description: Registered model versions with measured metrics and baselines
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ModelVersion" }
+
+  # ------------------------------------------------------------------ Dashboard
+  /dashboard/summary:
+    get:
+      tags: [Dashboard]
+      operationId: getDashboardSummary
+      x-permission: dashboard.view
+      parameters: [{ $ref: "#/components/parameters/Range" }]
+      responses:
+        "200":
+          description: KPI values for the range and the previous period of equal length
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DashboardSummary" }
+  /dashboard/trends:
+    get:
+      tags: [Dashboard]
+      operationId: getDashboardTrends
+      x-permission: dashboard.view
+      parameters: [{ $ref: "#/components/parameters/Range" }]
+      responses:
+        "200":
+          description: Created vs resolved per day
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [date, created, resolved]
+                  properties:
+                    date: { type: string, format: date }
+                    created: { type: integer }
+                    resolved: { type: integer }
+  /dashboard/categories:
+    get:
+      tags: [Dashboard]
+      operationId: getDashboardCategories
+      x-permission: dashboard.view
+      parameters: [{ $ref: "#/components/parameters/Range" }]
+      responses:
+        "200":
+          description: Ticket counts and shares by category
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [category, count, share]
+                  properties:
+                    category: { type: string }
+                    count: { type: integer }
+                    share: { type: number }
+  /dashboard/workload:
+    get:
+      tags: [Dashboard]
+      operationId: getDashboardWorkload
+      x-permission: dashboard.view
+      responses:
+        "200":
+          description: Open tickets and average age per engineer and group
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [name, kind, open, at_risk]
+                  properties:
+                    name: { type: string }
+                    kind: { type: string, enum: [engineer, group] }
+                    open: { type: integer }
+                    at_risk: { type: integer }
+                    avg_age_hours: { type: number }
+  /dashboard/activity:
+    get:
+      tags: [Dashboard]
+      operationId: getDashboardActivity
+      x-permission: dashboard.view
+      parameters: [{ $ref: "#/components/parameters/Limit" }]
+      responses:
+        "200":
+          description: Recent ticket and automation events
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ActivityItem" }
+  /analytics/export:
+    get:
+      tags: [Dashboard]
+      operationId: exportTickets
+      x-permission: analytics.view
+      parameters:
+        - $ref: "#/components/parameters/Range"
+        - { name: format, in: query, required: true, schema: { type: string, enum: [csv] } }
+      responses:
+        "200":
+          description: CSV export (formula characters escaped to prevent CSV injection)
+          content:
+            text/csv:
+              schema: { type: string }
+
+  # ------------------------------------------------------------------ Admin
+  /admin/sla-policies:
+    get:
+      tags: [Admin]
+      operationId: listSlaPolicies
+      x-permission: sla.configure
+      responses:
+        "200":
+          description: Policies per priority
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SlaPolicy" }
+    put:
+      tags: [Admin]
+      operationId: replaceSlaPolicies
+      x-permission: sla.configure
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 4
+              maxItems: 4
+              items: { $ref: "#/components/schemas/SlaPolicy" }
+      responses:
+        "200":
+          description: Saved (applies to new tickets)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SlaPolicy" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /admin/categories:
+    post:
+      tags: [Admin]
+      operationId: createCategory
+      x-permission: category.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CategoryInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Category" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /admin/categories/{category_id}:
+    patch:
+      tags: [Admin]
+      operationId: updateCategory
+      x-permission: category.manage
+      parameters:
+        - { name: category_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CategoryInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Category" }
+  /admin/integrations:
+    get:
+      tags: [Admin]
+      operationId: listIntegrations
+      x-permission: settings.manage
+      summary: Status of Gemini, fallback LLM, embeddings, SMTP and the simulated environment. Never returns secrets.
+      responses:
+        "200":
+          description: Integration states
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/IntegrationStatus" }
+  /admin/integrations/{key}/test:
+    post:
+      tags: [Admin]
+      operationId: testIntegration
+      x-permission: settings.manage
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Live check result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationStatus" }
+  /admin/ai-usage:
+    get:
+      tags: [Admin]
+      operationId: getAiUsage
+      x-permission: ai.configure
+      parameters: [{ $ref: "#/components/parameters/Range" }]
+      responses:
+        "200":
+          description: Tokens, estimated cost, latency and error rate per service and provider
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AiUsageRow" }
+  /admin/prompts:
+    get:
+      tags: [Admin]
+      operationId: listPrompts
+      x-permission: ai.configure
+      responses:
+        "200":
+          description: Prompt templates with versions and status
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PromptVersion" }
+
+  # ------------------------------------------------------------------ Audit, notifications, platform
+  /audit-logs:
+    get:
+      tags: [Audit]
+      operationId: listAuditLogs
+      x-permission: audit.read
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - { name: actor_id, in: query, schema: { type: string, format: uuid } }
+        - { name: action, in: query, schema: { type: string } }
+        - { name: entity_type, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: Audit entries, newest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditPage" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      x-permission: self
+      parameters:
+        - { name: unread, in: query, schema: { type: boolean } }
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Notifications and unread count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, unread_count]
+                properties:
+                  unread_count: { type: integer }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Notification" }
+  /notifications/read:
+    post:
+      tags: [Notifications]
+      operationId: markNotificationsRead
+      x-permission: self
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids: { type: array, items: { type: string, format: uuid }, description: "Omit to mark all as read" }
+      responses:
+        "204": { description: Marked }
+  /notifications/stream:
+    get:
+      tags: [Notifications]
+      operationId: streamNotifications
+      x-permission: self
+      summary: SSE stream of ticket, approval and dashboard update events for the current user.
+      responses:
+        "200":
+          description: SSE stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+  /health:
+    get:
+      tags: [Platform]
+      operationId: health
+      security: []
+      x-permission: public
+      responses:
+        "200":
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [ok] }
+  /health/ready:
+    get:
+      tags: [Platform]
+      operationId: readiness
+      security: []
+      x-permission: public
+      responses:
+        "200":
+          description: Dependencies reachable (AI providers may be not_configured without failing readiness)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Readiness" }
+        "503":
+          description: Database or Redis unreachable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Readiness" }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+
+  parameters:
+    Cursor: { name: cursor, in: query, schema: { type: string } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+    Range: { name: range, in: query, schema: { type: string, enum: [7d, 30d, 90d], default: 30d } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, schema: { type: string, maxLength: 64 } }
+    TicketId: { name: ticket_id, in: path, required: true, schema: { type: string, format: uuid } }
+    UserId: { name: user_id, in: path, required: true, schema: { type: string, format: uuid } }
+    RoleId: { name: role_id, in: path, required: true, schema: { type: string, format: uuid } }
+    SessionId: { name: session_id, in: path, required: true, schema: { type: string, format: uuid } }
+    ArticleId: { name: article_id, in: path, required: true, schema: { type: string, format: uuid } }
+    ConversationId: { name: conversation_id, in: path, required: true, schema: { type: string, format: uuid } }
+    RequestId: { name: request_id, in: path, required: true, schema: { type: string, format: uuid } }
+
+  responses:
+    BadRequest: { description: Invalid request, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Unauthorized: { description: Missing or invalid credentials, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Forbidden: { description: Missing permission, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    NotFound: { description: Not found or not visible to the caller, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Conflict: { description: "State conflict (e.g. invalid status transition, duplicate)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Locked: { description: Account temporarily locked after failed logins, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    PayloadTooLarge: { description: File too large, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    UnsupportedMediaType: { description: File type not allowed, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    ValidationError: { description: Validation failed, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    TooManyRequests: { description: Rate limit exceeded; see Retry-After, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    AiUnavailable: { description: "AI provider not configured or unavailable (code ai_not_configured or ai_unavailable)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: { type: string, examples: [validation_error, not_found, forbidden, invalid_transition, ai_not_configured] }
+            message: { type: string }
+            request_id: { type: string }
+            details: { type: array, items: { type: object, properties: { field: { type: string }, issue: { type: string } } } }
+
+    # Identity
+    UserStatus: { type: string, enum: [invited, active, disabled] }
+    NewPassword: { type: string, minLength: 12, maxLength: 128, format: password, description: "At least 12 characters; checked against a common-password list" }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, format: password, maxLength: 128 }
+    TokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in, csrf_token, user]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [bearer] }
+        expires_in: { type: integer }
+        csrf_token: { type: string, description: "Send as X-CSRF-Token when calling /auth/refresh" }
+        user: { $ref: "#/components/schemas/CurrentUser" }
+    CurrentUser:
+      allOf:
+        - $ref: "#/components/schemas/User"
+        - type: object
+          required: [permissions]
+          properties:
+            permissions: { type: array, items: { type: string } }
+    ProfileUpdate:
+      type: object
+      properties:
+        full_name: { type: string, minLength: 1, maxLength: 200 }
+        job_title: { type: [string, "null"], maxLength: 120 }
+        phone: { type: [string, "null"], maxLength: 40 }
+    User:
+      type: object
+      required: [id, email, full_name, status, roles]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        full_name: { type: string }
+        status: { $ref: "#/components/schemas/UserStatus" }
+        department: { oneOf: [{ $ref: "#/components/schemas/Department" }, { type: "null" }] }
+        job_title: { type: [string, "null"] }
+        roles: { type: array, items: { type: string, description: role key } }
+        last_login_at: { type: [string, "null"], format: date-time }
+    UserPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/User" } }
+        next_cursor: { type: [string, "null"] }
+    InviteRequest:
+      type: object
+      required: [email, full_name, role_keys]
+      properties:
+        email: { type: string, format: email }
+        full_name: { type: string, minLength: 1, maxLength: 200 }
+        department_id: { type: [string, "null"], format: uuid }
+        role_keys: { type: array, minItems: 1, items: { type: string } }
+    UserUpdate:
+      type: object
+      properties:
+        full_name: { type: string, minLength: 1, maxLength: 200 }
+        department_id: { type: [string, "null"], format: uuid }
+        role_keys: { type: array, minItems: 1, items: { type: string } }
+        status: { type: string, enum: [active, disabled] }
+    Role:
+      type: object
+      required: [id, key, name, is_system, permissions]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        name: { type: string }
+        description: { type: [string, "null"] }
+        is_system: { type: boolean }
+        permissions: { type: array, items: { type: string } }
+    RoleInput:
+      type: object
+      required: [key, name, permissions]
+      properties:
+        key: { type: string, pattern: "^[a-z][a-z0-9_]{2,63}$" }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: [string, "null"] }
+        permissions: { type: array, items: { type: string } }
+    Session:
+      type: object
+      required: [id, created_at, current]
+      properties:
+        id: { type: string, format: uuid }
+        user_agent: { type: [string, "null"] }
+        ip_address: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: [string, "null"], format: date-time }
+        current: { type: boolean }
+    Department:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: [string, "null"] }
+    DepartmentInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: [string, "null"] }
+
+    # Tickets
+    TicketStatus: { type: string, enum: [new, triaged, in_progress, waiting_on_user, escalated, resolved, closed] }
+    Priority: { type: string, enum: [P1, P2, P3, P4] }
+    Severity: { type: string, enum: [critical, high, medium, low] }
+    SetBy: { type: [string, "null"], enum: [ai, human, null] }
+    UserRef:
+      type: object
+      required: [id, full_name]
+      properties:
+        id: { type: string, format: uuid }
+        full_name: { type: string }
+    CategoryRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+    TicketCreate:
+      type: object
+      required: [title, description]
+      properties:
+        title: { type: string, minLength: 3, maxLength: 200 }
+        description: { type: string, minLength: 5, maxLength: 10000 }
+        category_id: { type: [string, "null"], format: uuid, description: "Optional; AI suggests one if empty" }
+        subcategory_id: { type: [string, "null"], format: uuid }
+        priority: { oneOf: [{ $ref: "#/components/schemas/Priority" }, { type: "null" }], description: "Employees cannot set P1 directly" }
+        source: { type: string, enum: [portal, copilot], default: portal }
+    TicketUpdate:
+      type: object
+      properties:
+        title: { type: string, minLength: 3, maxLength: 200 }
+        description: { type: string, minLength: 5, maxLength: 10000 }
+        status: { $ref: "#/components/schemas/TicketStatus" }
+        priority: { $ref: "#/components/schemas/Priority" }
+        severity: { $ref: "#/components/schemas/Severity" }
+        category_id: { type: [string, "null"], format: uuid }
+        subcategory_id: { type: [string, "null"], format: uuid }
+    TicketSummary:
+      type: object
+      required: [id, number, title, status, priority, severity, requester, created_at, sla_state, is_synthetic]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string, examples: [NX-001042] }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/TicketStatus" }
+        priority: { $ref: "#/components/schemas/Priority" }
+        severity: { $ref: "#/components/schemas/Severity" }
+        category: { oneOf: [{ $ref: "#/components/schemas/CategoryRef" }, { type: "null" }] }
+        requester: { $ref: "#/components/schemas/UserRef" }
+        assignee: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        assignment_group: { oneOf: [{ $ref: "#/components/schemas/CategoryRef" }, { type: "null" }] }
+        created_at: { type: string, format: date-time }
+        resolution_due_at: { type: [string, "null"], format: date-time }
+        sla_state: { type: string, enum: [ok, at_risk, breached, met, paused] }
+        sla_risk_score: { type: [number, "null"], minimum: 0, maximum: 1 }
+        ai_confidence: { type: [number, "null"], minimum: 0, maximum: 1 }
+        is_synthetic: { type: boolean }
+    TicketDetail:
+      allOf:
+        - $ref: "#/components/schemas/TicketSummary"
+        - type: object
+          required: [description, comments, attachments, source, category_set_by, priority_set_by]
+          properties:
+            description: { type: string }
+            source: { type: string }
+            subcategory: { oneOf: [{ $ref: "#/components/schemas/CategoryRef" }, { type: "null" }] }
+            urgency_score: { type: [number, "null"] }
+            entities: { type: [object, "null"], description: "Extracted entities, e.g. device, application, error_code, location" }
+            category_set_by: { $ref: "#/components/schemas/SetBy" }
+            priority_set_by: { $ref: "#/components/schemas/SetBy" }
+            response_due_at: { type: [string, "null"], format: date-time }
+            first_response_at: { type: [string, "null"], format: date-time }
+            resolved_at: { type: [string, "null"], format: date-time }
+            resolution_notes: { type: [string, "null"] }
+            escalation_level: { type: integer }
+            rating: { type: [integer, "null"], minimum: 1, maximum: 5 }
+            comments: { type: array, items: { $ref: "#/components/schemas/Comment" } }
+            attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }
+    TicketPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/TicketSummary" } }
+        next_cursor: { type: [string, "null"] }
+    Comment:
+      type: object
+      required: [id, body, is_internal, is_ai_generated, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        author: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        body: { type: string }
+        is_internal: { type: boolean }
+        is_ai_generated: { type: boolean }
+        created_at: { type: string, format: date-time }
+    Attachment:
+      type: object
+      required: [id, filename, content_type, size_bytes, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        filename: { type: string }
+        content_type: { type: string }
+        size_bytes: { type: integer }
+        created_at: { type: string, format: date-time }
+    HistoryEntry:
+      type: object
+      required: [event, actor_type, created_at]
+      properties:
+        event: { type: string }
+        actor_type: { type: string, enum: [user, ai, system] }
+        actor: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        field: { type: [string, "null"] }
+        old_value: { type: [string, "null"] }
+        new_value: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+    RelatedTicket:
+      type: object
+      required: [ticket, relation]
+      properties:
+        ticket: { $ref: "#/components/schemas/TicketSummary" }
+        relation: { type: string, enum: [duplicate_of, related_to, caused_by, similar] }
+        similarity: { type: [number, "null"] }
+    Category:
+      type: object
+      required: [id, name, is_active, subcategories]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: [string, "null"] }
+        is_active: { type: boolean }
+        default_group_id: { type: [string, "null"], format: uuid }
+        subcategories: { type: array, items: { $ref: "#/components/schemas/CategoryRef" } }
+    CategoryInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        parent_id: { type: [string, "null"], format: uuid }
+        description: { type: [string, "null"] }
+        default_group_id: { type: [string, "null"], format: uuid }
+        is_active: { type: boolean }
+    AssignmentGroup:
+      type: object
+      required: [id, name, members]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        members: { type: array, items: { $ref: "#/components/schemas/UserRef" } }
+
+    # Ticket Intelligence
+    ClassificationFields:
+      type: object
+      properties:
+        category_id: { type: [string, "null"], format: uuid }
+        subcategory_id: { type: [string, "null"], format: uuid }
+        priority: { $ref: "#/components/schemas/Priority" }
+        severity: { $ref: "#/components/schemas/Severity" }
+        assignment_group_id: { type: [string, "null"], format: uuid }
+    ClassificationSuggestion:
+      type: object
+      required: [fields, confidence, reasons, sources]
+      properties:
+        fields: { $ref: "#/components/schemas/ClassificationFields" }
+        urgency_score: { type: number, minimum: 0, maximum: 1 }
+        entities: { type: object }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        reasons: { type: array, items: { type: string }, description: "Human-readable explanation" }
+        sources:
+          type: object
+          description: What each model said, so humans can see disagreements
+          properties:
+            llm: { type: [object, "null"] }
+            ml: { type: [object, "null"] }
+        duplicates: { type: array, items: { $ref: "#/components/schemas/RelatedTicket" } }
+    Suggestion:
+      type: object
+      required: [id, kind, status, payload, reasons, source, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [classification, solution, summary, duplicate] }
+        status: { type: string, enum: [pending, applied, accepted, overridden, rejected] }
+        payload: { type: object }
+        reasons: { type: array, items: { type: string } }
+        confidence: { type: [number, "null"] }
+        source: { type: string, enum: [llm, ml, combined] }
+        citations: { type: array, items: { $ref: "#/components/schemas/Citation" } }
+        verification: { type: string, enum: [verified, not_verified, not_applicable] }
+        prompt_version: { type: [string, "null"] }
+        model_version: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+
+    # Knowledge
+    Article:
+      type: object
+      required: [id, title, status, visibility, created_at, is_synthetic]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        body: { type: [string, "null"] }
+        category: { oneOf: [{ $ref: "#/components/schemas/CategoryRef" }, { type: "null" }] }
+        status: { type: string, enum: [draft, published, archived] }
+        visibility: { type: string, enum: [all, it_staff] }
+        document: { oneOf: [{ $ref: "#/components/schemas/Document" }, { type: "null" }] }
+        average_rating: { type: [number, "null"] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        is_synthetic: { type: boolean }
+    ArticleInput:
+      type: object
+      required: [title, body]
+      properties:
+        title: { type: string, minLength: 3, maxLength: 200 }
+        body: { type: string, minLength: 10, maxLength: 100000 }
+        category_id: { type: [string, "null"], format: uuid }
+        status: { type: string, enum: [draft, published] }
+        visibility: { type: string, enum: [all, it_staff] }
+    ArticlePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Article" } }
+        next_cursor: { type: [string, "null"] }
+    Document:
+      type: object
+      required: [id, filename, status, chunk_count]
+      properties:
+        id: { type: string, format: uuid }
+        article_id: { type: string, format: uuid }
+        filename: { type: string }
+        status: { type: string, enum: [uploaded, processing, ready, failed] }
+        error_message: { type: [string, "null"] }
+        chunk_count: { type: integer }
+        flagged_chunk_count: { type: integer, description: Chunks flagged by the prompt-injection scanner }
+        embedding_model: { type: [string, "null"] }
+    Citation:
+      type: object
+      required: [chunk_id, article_id, title]
+      properties:
+        chunk_id: { type: string, format: uuid }
+        article_id: { type: string, format: uuid }
+        title: { type: string }
+        page: { type: [integer, "null"] }
+        snippet: { type: string }
+    SearchHit:
+      allOf:
+        - $ref: "#/components/schemas/Citation"
+        - type: object
+          required: [score]
+          properties:
+            score: { type: number }
+
+    # Copilot
+    Conversation:
+      type: object
+      required: [id, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: [string, "null"] }
+        ticket_id: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ConversationDetail:
+      allOf:
+        - $ref: "#/components/schemas/Conversation"
+        - type: object
+          required: [messages]
+          properties:
+            messages: { type: array, items: { $ref: "#/components/schemas/Message" } }
+    Message:
+      type: object
+      required: [id, role, content, verification, citations, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string }
+        verification: { type: string, enum: [verified, not_verified, not_applicable] }
+        citations: { type: array, items: { $ref: "#/components/schemas/Citation" } }
+        feedback: { type: [integer, "null"], enum: [-1, 1, null] }
+        created_at: { type: string, format: date-time }
+
+    # Automation
+    Workflow:
+      type: object
+      required: [id, key, name, description, risk_level, params_schema, requires_approval, enabled, integration]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        name: { type: string }
+        description: { type: string }
+        risk_level: { type: string, enum: [read_only, low, medium, high] }
+        params_schema: { type: object }
+        requires_approval: { type: boolean }
+        enabled: { type: boolean }
+        integration: { $ref: "#/components/schemas/IntegrationStatus" }
+    ApprovalRequest:
+      type: object
+      required: [id, workflow, params, justification, status, requested_by, requested_via, created_at, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        workflow: { type: object, required: [key, name, risk_level], properties: { key: { type: string }, name: { type: string }, risk_level: { type: string } } }
+        ticket_id: { type: [string, "null"], format: uuid }
+        params: { type: object }
+        justification: { type: string }
+        status: { type: string, enum: [pending, approved, rejected, expired, cancelled] }
+        requested_by: { $ref: "#/components/schemas/UserRef" }
+        requested_via: { type: string, enum: [user, copilot] }
+        approver: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        decided_at: { type: [string, "null"], format: date-time }
+        decision_comment: { type: [string, "null"] }
+        execution: { oneOf: [{ $ref: "#/components/schemas/Execution" }, { type: "null" }] }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    ApprovalPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ApprovalRequest" } }
+        next_cursor: { type: [string, "null"] }
+    Execution:
+      type: object
+      required: [id, approval_request_id, status, attempt, is_simulated, steps]
+      properties:
+        id: { type: string, format: uuid }
+        approval_request_id: { type: string, format: uuid }
+        status: { type: string, enum: [queued, running, succeeded, failed, compensated] }
+        attempt: { type: integer }
+        is_simulated: { type: boolean, description: "True = ran against the labelled simulated IT environment" }
+        started_at: { type: [string, "null"], format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        result: { type: [object, "null"] }
+        error_message: { type: [string, "null"] }
+        steps:
+          type: array
+          items:
+            type: object
+            required: [position, name, status]
+            properties:
+              position: { type: integer }
+              name: { type: string }
+              status: { type: string, enum: [pending, running, succeeded, failed, skipped] }
+              output: { type: [string, "null"] }
+    ExecutionPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Execution" } }
+        next_cursor: { type: [string, "null"] }
+
+    # Predictions
+    ModelVersion:
+      type: object
+      required: [name, version, stage, metrics, baseline_metrics, training_data, trained_at]
+      properties:
+        name: { type: string }
+        version: { type: integer }
+        stage: { type: string, enum: [candidate, production, archived] }
+        metrics: { type: object, description: Measured on a held-out time-based split }
+        baseline_metrics: { type: object }
+        training_data: { type: string, examples: ["synthetic v1, 180 days, 6,666 tickets"] }
+        trained_at: { type: string, format: date-time }
+    SlaRiskList:
+      type: object
+      required: [model_state, items]
+      properties:
+        model_state: { type: string, enum: [ready, not_trained] }
+        model: { oneOf: [{ $ref: "#/components/schemas/ModelVersion" }, { type: "null" }] }
+        items:
+          type: array
+          items:
+            type: object
+            required: [ticket, score, top_features]
+            properties:
+              ticket: { $ref: "#/components/schemas/TicketSummary" }
+              score: { type: number, minimum: 0, maximum: 1 }
+              top_features: { type: array, items: { type: object, properties: { feature: { type: string }, contribution: { type: number } } } }
+
+    # Dashboard
+    Kpi:
+      type: object
+      required: [value, previous]
+      properties:
+        value: { type: [number, "null"], description: "null when there is not enough data" }
+        previous: { type: [number, "null"] }
+        unit: { type: string, enum: [count, percent, hours, score] }
+    DashboardSummary:
+      type: object
+      required: [range, total, open, resolved, avg_resolution_hours, sla_compliance, satisfaction, contains_synthetic]
+      properties:
+        range: { type: string }
+        total: { $ref: "#/components/schemas/Kpi" }
+        open: { $ref: "#/components/schemas/Kpi" }
+        resolved: { $ref: "#/components/schemas/Kpi" }
+        avg_resolution_hours: { $ref: "#/components/schemas/Kpi" }
+        sla_compliance: { $ref: "#/components/schemas/Kpi" }
+        satisfaction: { $ref: "#/components/schemas/Kpi" }
+        pending_approvals: { type: integer }
+        contains_synthetic: { type: boolean, description: "True if any counted ticket is synthetic demo data" }
+    ActivityItem:
+      type: object
+      required: [kind, title, created_at]
+      properties:
+        kind: { type: string, enum: [ticket_created, ticket_resolved, ticket_escalated, approval_requested, automation_executed] }
+        title: { type: string }
+        ticket_id: { type: [string, "null"], format: uuid }
+        actor: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        created_at: { type: string, format: date-time }
+
+    # Admin, audit, notifications, platform
+    SlaPolicy:
+      type: object
+      required: [priority, response_minutes, resolution_minutes]
+      properties:
+        priority: { $ref: "#/components/schemas/Priority" }
+        response_minutes: { type: integer, minimum: 1 }
+        resolution_minutes: { type: integer, minimum: 1 }
+    IntegrationStatus:
+      type: object
+      required: [key, name, status]
+      properties:
+        key: { type: string, examples: [gemini, fallback_llm, embeddings, smtp, simulated_env] }
+        name: { type: string }
+        status: { type: string, enum: [configured, not_configured, error, disabled] }
+        detail: { type: [string, "null"], description: "Setup instructions when not configured; last error otherwise" }
+        last_checked_at: { type: [string, "null"], format: date-time }
+    AiUsageRow:
+      type: object
+      required: [service, provider, model, calls, input_tokens, output_tokens, cost_usd, p95_latency_ms, error_rate]
+      properties:
+        service: { type: string }
+        provider: { type: string }
+        model: { type: string }
+        calls: { type: integer }
+        input_tokens: { type: integer }
+        output_tokens: { type: integer }
+        cost_usd: { type: number }
+        p95_latency_ms: { type: integer }
+        error_rate: { type: number }
+    PromptVersion:
+      type: object
+      required: [name, version, status, created_at]
+      properties:
+        name: { type: string }
+        version: { type: integer }
+        status: { type: string, enum: [draft, active, retired] }
+        model_hint: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+    AuditEntry:
+      type: object
+      required: [id, actor_type, action, entity_type, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        actor: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        actor_type: { type: string, enum: [user, ai, system] }
+        action: { type: string }
+        entity_type: { type: string }
+        entity_id: { type: [string, "null"] }
+        before: { type: [object, "null"] }
+        after: { type: [object, "null"] }
+        ip_address: { type: [string, "null"] }
+        request_id: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+    AuditPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AuditEntry" } }
+        next_cursor: { type: [string, "null"] }
+    Notification:
+      type: object
+      required: [id, kind, title, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string }
+        title: { type: string }
+        body: { type: [string, "null"] }
+        link: { type: [string, "null"] }
+        read_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+    Readiness:
+      type: object
+      required: [status, checks]
+      properties:
+        status: { type: string, enum: [ready, not_ready] }
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [ok, error, not_configured]

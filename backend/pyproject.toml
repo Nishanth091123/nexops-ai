@@ -1,0 +1,65 @@
+[project]
+name = "nexops"
+version = "0.1.0"
+description = "NexOps AI: AI-powered IT Service Management and intelligent IT operations platform (API + worker)"
+authors = [{ name = "Nishanth" }]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.34",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "email-validator>=2.2",
+    "sqlalchemy>=2.0.36,<2.2",
+    "alembic>=1.14,<2",
+    "psycopg[binary]>=3.2,<4",
+    "pgvector>=0.3.6,<1",
+    "argon2-cffi>=23.1",
+    "pyjwt>=2.10,<3",
+    "python-multipart>=0.0.20",
+    "redis>=5.2",
+    "structlog>=24.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "httpx>=0.28",
+    "ruff>=0.9",
+    "mypy>=1.14",
+    "openapi-spec-validator>=0.7.1",
+    "pyyaml>=6.0",
+    "types-PyYAML",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S101"]  # assert is fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106"]
+"migrations/**" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+packages = ["nexops"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "db: needs a real PostgreSQL + pgvector database (DATABASE_URL)",
+]
