@@ -57,6 +57,12 @@ Fields reserved for later days are returned as `null` and never filled with made
 `sla_risk_score` and `ai_confidence` (Day 5 and Day 4). Integrations without keys (Gemini, SMTP)
 report *Not configured* with setup steps on `GET /api/v1/admin/integrations`.
 
+## Screenshots
+Taken by the automated browser check against the seeded demo database (synthetic data):
+[dashboard](docs/screenshots/dashboard.png), [ticket queue](docs/screenshots/tickets.png),
+[resolved ticket with history](docs/screenshots/ticket-resolved.png), [profile & sessions](docs/screenshots/profile.png),
+[employee view](docs/screenshots/employee-tickets.png).
+
 ## Run locally
 Requirements: Docker, Python 3.12 with [uv](https://docs.astral.sh/uv/), Node 22.
 
