@@ -42,6 +42,23 @@ services:
       # nginx (web) is the only way in, so its X-Forwarded-For is trusted for rate limits and audit IPs.
       TRUST_PROXY_HEADERS: "true"
     ports: ["127.0.0.1:8000:8000"]
+    # Shared with the worker, which reads uploaded KB documents.
+    volumes: [uploads:/app/var/storage]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  # Background jobs: document ingestion and AI triage of new tickets.
+  worker:
+    build: ./backend
+    command: ["celery", "-A", "nexops.worker.celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://nexops:nexops@postgres:5432/nexops
+      REDIS_URL: redis://redis:6379/0
+      JOBS_EAGER: "false"
+    volumes: [uploads:/app/var/storage]
+    healthcheck: { disable: true }
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -66,3 +83,4 @@ services:
 
 volumes:
   pgdata:
+  uploads:

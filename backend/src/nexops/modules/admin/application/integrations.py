@@ -68,11 +68,10 @@ def status_of(key: str, settings: Settings) -> dict[str, Any]:
             )
         return _row(key, "configured", f"{settings.smtp_host}:{settings.smtp_port}")
     if key == "embeddings":
-        return _row(
-            key,
-            "disabled",
-            "Knowledge ingestion and embeddings are built in the AI/RAG stage (Day 4).",
-        )
+        from nexops.ai_platform.embeddings import embedder_status
+
+        status, detail = embedder_status(settings)
+        return _row(key, status, detail)
     if key == "simulated_env":
         return _row(
             key, "disabled", "Approval-gated automation is built in the automation stage (Day 5)."
@@ -92,7 +91,7 @@ def test(key: str, settings: Settings) -> dict[str, Any]:
         if key == "gemini":
             assert settings.gemini_api_key is not None
             resp = httpx.get(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_model}",
+                f"{settings.gemini_base_url.rstrip('/')}/models/{settings.gemini_model}",
                 headers={"x-goog-api-key": settings.gemini_api_key.get_secret_value()},
                 timeout=10,
             )
@@ -110,10 +109,26 @@ def test(key: str, settings: Settings) -> dict[str, Any]:
                 True,
             )
         if key == "fallback_llm":
-            resp = httpx.get(f"{settings.fallback_llm_base_url.rstrip('/')}/api/tags", timeout=5)  # type: ignore[union-attr]
+            base = (settings.fallback_llm_base_url or "").rstrip("/")
+            url = (base if base.endswith("/v1") else base + "/v1") + "/models"
+            api_key = settings.fallback_llm_api_key
+            headers = {"Authorization": f"Bearer {api_key.get_secret_value()}"} if api_key else {}
+            resp = httpx.get(url, headers=headers, timeout=5)
             if resp.status_code != 200:
                 return _row(key, "error", f"Fallback LLM answered HTTP {resp.status_code}.", True)
             return _row(key, "configured", "Fallback LLM server is reachable.", True)
+        if key == "embeddings":
+            from nexops.ai_platform.embeddings import get_embedder
+
+            embedder = get_embedder(settings)
+            if embedder is None:
+                from nexops.ai_platform.embeddings import embedder_status
+
+                return _row(key, "error", embedder_status(settings)[1], True)
+            vector = embedder.embed_query("printer offline")
+            return _row(
+                key, "configured", f"Model loaded; produced a {len(vector)}-dim vector.", True
+            )
         if key == "smtp":
             with smtplib.SMTP(settings.smtp_host or "", settings.smtp_port, timeout=10) as smtp:
                 smtp.starttls(context=ssl.create_default_context())

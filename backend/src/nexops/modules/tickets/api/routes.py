@@ -42,6 +42,7 @@ from nexops.modules.tickets.infrastructure.models import (
     TicketCategory,
     assignment_group_members,
 )
+from nexops.worker import dispatch
 
 router = APIRouter()
 
@@ -104,6 +105,7 @@ def create_ticket(
     rate_limit.hit(f"ticket_create:{p.id}", limit=30, window_seconds=600)
     t = tickets.create_ticket(db, p, body)
     idempotency.remember("ticket", p.id, idempotency_key, t.id)
+    dispatch.classify_ticket(str(t.id))  # AI suggestion for IT staff to review; never auto-applied
     return _detail(db, p, t.id)
 
 

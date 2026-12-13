@@ -750,6 +750,21 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/Suggestion" }
+  /tickets/{ticket_id}/suggestions/classification:
+    post:
+      tags: [Ticket Intelligence]
+      operationId: generateClassification
+      x-permission: ticket.update
+      summary: (Re)generate a classification suggestion for an existing ticket. Returns the pending one if it exists.
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      responses:
+        "201":
+          description: Classification suggestion (never auto-applied)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Suggestion" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/AiUnavailable" }
   /tickets/{ticket_id}/suggestions/solution:
     post:
       tags: [Ticket Intelligence]
@@ -1019,6 +1034,10 @@ paths:
         `step` (progress, e.g. "Searching knowledge base"), `token` (text delta),
         `citation` (source), `action_proposal` (an automation request the user can submit for approval),
         `done` (final message with verification label), `error`.
+        Each event's `data` is JSON: step `{label}`, token `{text}`, citation `Citation` + `{n}`,
+        done `Message`, error `{code, message}`. `action_proposal` arrives with automation (Day 5).
+        "Verified" means grounded: every substantive line cites a retrieved source. It does not
+        mean the answer was checked to be true.
       parameters: [{ $ref: "#/components/parameters/ConversationId" }]
       requestBody:
         required: true
@@ -1960,6 +1979,7 @@ components:
         visibility: { type: string, enum: [all, it_staff] }
         document: { oneOf: [{ $ref: "#/components/schemas/Document" }, { type: "null" }] }
         average_rating: { type: [number, "null"] }
+        my_rating: { type: [integer, "null"], description: "The caller's own rating (1-5), if any" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         is_synthetic: { type: boolean }

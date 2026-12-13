@@ -20,6 +20,14 @@ dependencies = [
     "redis>=5.2",
     "structlog>=24.4",
     "httpx>=0.28",
+    "celery[redis]>=5.4",
+    "pypdf>=5.1",
+    "python-docx>=1.1",
+]
+
+[project.optional-dependencies]
+embeddings = [
+    "sentence-transformers>=3.3",
 ]
 
 [dependency-groups]
@@ -64,3 +72,11 @@ addopts = "-ra --strict-markers"
 markers = [
     "db: needs a real PostgreSQL + pgvector database (DATABASE_URL)",
 ]
+
+[[tool.mypy.overrides]]
+module = ["celery", "celery.*", "sentence_transformers"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["nexops.worker.tasks"]
+disallow_untyped_decorators = false

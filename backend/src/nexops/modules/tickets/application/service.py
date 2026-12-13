@@ -94,6 +94,10 @@ def _history(
     )
 
 
+# Public name for other modules (AI suggestions write to the same ticket timeline).
+record_history = _history
+
+
 def _policy(db: Session, tenant_id: uuid.UUID, priority: str) -> SlaPolicy | None:
     return db.scalar(
         select(SlaPolicy).where(SlaPolicy.tenant_id == tenant_id, SlaPolicy.priority == priority)

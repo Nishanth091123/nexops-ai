@@ -87,24 +87,29 @@ class LocalStorage:
                 raise PayloadTooLarge(f"Files can be at most {self.max_bytes // (1024 * 1024)} MB.")
         return bytes(buf)
 
-    def save(self, stream: BinaryIO, filename: str | None, *, prefix: str) -> StoredFile:
+    def save(
+        self,
+        stream: BinaryIO,
+        filename: str | None,
+        *,
+        prefix: str,
+        allowed: dict[str, tuple[str, tuple[str, ...]]] | None = None,
+    ) -> StoredFile:
         data = self.read_limited(stream)
         if not data:
             raise UnsupportedMediaType("The file is empty.", code="empty_file")
         name = safe_filename(filename)
         kind = _detect(data)
         ext = Path(name).suffix.lower()
-        if kind is None or ext not in ALLOWED_TYPES[kind][1]:
-            raise UnsupportedMediaType(
-                "This file type is not allowed. Use PNG, JPEG, PDF, TXT, LOG, DOCX, XLSX or ZIP."
-            )
+        types = allowed or ALLOWED_TYPES
+        if kind is None or kind not in types or ext not in types[kind][1]:
+            names = sorted({e.lstrip(".").upper() for _, exts in types.values() for e in exts})
+            raise UnsupportedMediaType(f"This file type is not allowed. Use {', '.join(names)}.")
         key = f"{prefix}/{uuid.uuid4().hex}"
         path = self.path_for(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-        return StoredFile(
-            key, name, ALLOWED_TYPES[kind][0], len(data), hashlib.sha256(data).hexdigest()
-        )
+        return StoredFile(key, name, types[kind][0], len(data), hashlib.sha256(data).hexdigest())
 
     def path_for(self, key: str) -> Path:
         path = (self.root / key).resolve()

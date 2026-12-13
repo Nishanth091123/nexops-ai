@@ -90,6 +90,18 @@ class UnsupportedMediaType(AppError):
     code = "unsupported_media_type"
 
 
+class AiNotConfigured(AppError):
+    """No LLM provider is configured. The app never substitutes made-up AI output."""
+
+    status_code = 503
+    code = "ai_not_configured"
+
+
+class AiUnavailable(AppError):
+    status_code = 503
+    code = "ai_unavailable"
+
+
 def error_body(
     code: str, message: str, details: list[dict[str, str]] | None = None
 ) -> dict[str, Any]:

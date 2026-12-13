@@ -14,6 +14,8 @@ FROM python:3.12-slim
 RUN useradd --create-home --uid 10001 nexops
 WORKDIR /app
 COPY --from=build --chown=nexops:nexops /app /app
+# Named volumes mounted here inherit this ownership, so the non-root user can write uploads.
+RUN mkdir -p /app/var/storage && chown -R nexops:nexops /app/var
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER nexops
 EXPOSE 8000

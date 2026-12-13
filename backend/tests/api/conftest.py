@@ -66,7 +66,18 @@ def api_database(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     tmp = tmp_path_factory.mktemp("nexops")
     saved = {
         k: os.environ.get(k)
-        for k in ("DATABASE_URL", "REDIS_URL", "STORAGE_DIR", "DEV_MAILBOX_DIR", "MAX_UPLOAD_MB")
+        for k in (
+            "DATABASE_URL",
+            "REDIS_URL",
+            "STORAGE_DIR",
+            "DEV_MAILBOX_DIR",
+            "MAX_UPLOAD_MB",
+            "JOBS_EAGER",
+            "GEMINI_API_KEY",
+            "FALLBACK_LLM_BASE_URL",
+            "FALLBACK_LLM_MODEL",
+            "EMBEDDINGS_ENABLED",
+        )
     }
     os.environ.update(
         DATABASE_URL=rendered,
@@ -74,6 +85,13 @@ def api_database(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         STORAGE_DIR=str(tmp / "storage"),
         DEV_MAILBOX_DIR=str(tmp / "mailbox"),
         MAX_UPLOAD_MB="1",
+        # Background jobs run inline so tests see their effects; no AI provider unless a test
+        # installs a scripted one (a developer's own .env key must never be used by tests).
+        JOBS_EAGER="true",
+        GEMINI_API_KEY="",
+        FALLBACK_LLM_BASE_URL="",
+        FALLBACK_LLM_MODEL="",
+        EMBEDDINGS_ENABLED="false",
     )
     _clear_caches()
     cfg = Config(str(BACKEND_DIR / "alembic.ini"))

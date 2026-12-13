@@ -62,10 +62,26 @@ class Settings(BaseSettings):
 
     # AI providers (empty = not configured; the UI shows a labelled setup state)
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-2.5-flash"
-    fallback_llm_base_url: str | None = None  # e.g. Ollama at http://localhost:11434
+    # 2.5 models are no longer offered to new API keys; 3.8 Flash is the current stable Flash.
+    gemini_model: str = "gemini-3.8-flash"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    fallback_llm_base_url: str | None = (
+        None  # OpenAI-compatible, e.g. Ollama http://localhost:11434
+    )
     fallback_llm_model: str | None = None
+    fallback_llm_api_key: SecretStr | None = None
+    llm_timeout_seconds: float = 30.0
+    llm_max_retries: int = 1
+    # Embeddings need the optional "embeddings" extra (sentence-transformers) and the model files.
+    # Off: search runs keyword-only and says so (search_mode: keyword_only).
+    embeddings_enabled: bool = False
     embedding_model: str = "BAAI/bge-small-en-v1.5"
+    # Per-user AI rate limits (requests per minute)
+    copilot_rate_per_minute: int = 20
+    classify_rate_per_minute: int = 30
+
+    # Background jobs (Celery on Redis). Eager runs jobs inline: tests and single-process demos.
+    jobs_eager: bool = False
 
     # Email (empty = reset/invitation links go to the labelled dev mailbox)
     smtp_host: str | None = None
@@ -101,6 +117,12 @@ class Settings(BaseSettings):
     def gemini_state(self) -> IntegrationState:
         return (
             IntegrationState.CONFIGURED if self.gemini_api_key else IntegrationState.NOT_CONFIGURED
+        )
+
+    @property
+    def llm_configured(self) -> bool:
+        return bool(self.gemini_api_key) or bool(
+            self.fallback_llm_base_url and self.fallback_llm_model
         )
 
     @property

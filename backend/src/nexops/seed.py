@@ -34,6 +34,7 @@ from nexops.modules.identity.infrastructure.models import (
     User,
     user_roles,
 )
+from nexops.modules.knowledge.infrastructure.models import KbArticle, KbCategory
 from nexops.modules.tickets.infrastructure.models import (
     AssignmentGroup,
     SatisfactionRating,
@@ -43,6 +44,7 @@ from nexops.modules.tickets.infrastructure.models import (
     TicketHistory,
     assignment_group_members,
 )
+from nexops.services.knowledge_retrieval.service import index_article_body
 from nexops.synthetic.generator import (
     ASSIGNMENT_GROUPS,
     DEFAULT_SLA_MINUTES,
@@ -50,6 +52,7 @@ from nexops.synthetic.generator import (
     TEMPLATES,
     generate_tickets,
 )
+from nexops.synthetic.kb_content import ARTICLES, KB_CATEGORIES, resolution_note
 
 # example.com is reserved by IANA for documentation: these addresses can never receive mail.
 DEMO_DOMAIN = "demo.example.com"
@@ -127,6 +130,7 @@ class SeedResult:
     tenant_id: uuid.UUID
     created_users: int = 0
     created_tickets: int = 0
+    created_articles: int = 0
 
 
 def _email(name: str) -> str:
@@ -363,7 +367,7 @@ def seed_synthetic_tickets(
                 "sla_paused_seconds": 0,
                 "sla_paused_since": now if status == "waiting_on_user" else None,
                 "sla_breached": breached and resolved_at is not None,
-                "resolution_notes": "Resolved (synthetic demo record)." if resolved_at else None,
+                "resolution_notes": resolution_note(s.subcategory, i) if resolved_at else None,
                 "escalation_level": 0,
                 "is_synthetic": True,
                 "created_at": s.created_at,
@@ -421,6 +425,45 @@ def seed_synthetic_tickets(
     return len(rows)
 
 
+def seed_kb(db: Session, tenant: Tenant) -> int:
+    """Create KB categories and the SYNTHETIC demo articles (idempotent by title)."""
+    cats = {
+        c.name: c for c in db.scalars(select(KbCategory).where(KbCategory.tenant_id == tenant.id))
+    }
+    for name in KB_CATEGORIES:
+        if name not in cats:
+            cats[name] = KbCategory(tenant_id=tenant.id, name=name)
+            db.add(cats[name])
+    db.flush()
+    existing = set(
+        db.scalars(select(KbArticle.title).where(KbArticle.tenant_id == tenant.id)).all()
+    )
+    author = db.scalar(
+        select(User.id).where(
+            User.tenant_id == tenant.id, User.email == f"priya.raman@{DEMO_DOMAIN}"
+        )
+    )
+    created = 0
+    for category, title, visibility, body in ARTICLES:
+        if title in existing:
+            continue
+        article = KbArticle(
+            tenant_id=tenant.id,
+            title=title,
+            category_id=cats[category].id,
+            body=body,
+            status="published",
+            author_id=author,
+            visibility=visibility,
+            is_synthetic=True,
+        )
+        db.add(article)
+        db.flush()
+        index_article_body(db, article)
+        created += 1
+    return created
+
+
 def run(
     *,
     demo: bool,
@@ -447,6 +490,7 @@ def run(
                 raise SystemExit("Demo password rejected: " + " ".join(problems))
             result.created_users = seed_demo_users(db, tenant, password)
             result.created_tickets = seed_synthetic_tickets(db, tenant, days, per_day, seed)
+            result.created_articles = seed_kb(db, tenant)
         db.commit()
     return result
 
@@ -479,7 +523,8 @@ def main() -> None:  # pragma: no cover - CLI wrapper
     if args.demo:
         print(
             f"Demo users created: {result.created_users}; "
-            f"SYNTHETIC tickets created: {result.created_tickets}."
+            f"SYNTHETIC tickets created: {result.created_tickets}; "
+            f"SYNTHETIC KB articles created: {result.created_articles}."
         )
         print(
             f"Demo sign-in: priya.raman@{DEMO_DOMAIN} (admin), "

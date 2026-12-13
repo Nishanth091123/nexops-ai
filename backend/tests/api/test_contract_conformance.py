@@ -12,16 +12,9 @@ SPEC = yaml.safe_load(
     (Path(__file__).resolve().parents[3] / "docs" / "api" / "openapi.yaml").read_text()
 )
 METHODS = {"get", "post", "put", "patch", "delete"}
-# Built in later stages (AI/RAG Day 4, ML + automation Day 5); everything else must exist now.
-LATER_TAGS = {"Knowledge", "Copilot", "Automation", "Predictions"}
-LATER_OPS = {
-    "previewClassification",
-    "listTicketSuggestions",
-    "generateSolution",
-    "decideSuggestion",
-    "getAiUsage",
-    "listPrompts",
-}
+# Built in a later stage (ML + automation, Day 5); everything else must exist now.
+LATER_TAGS = {"Automation", "Predictions"}
+LATER_OPS: set[str] = set()
 
 
 def _contract_ops() -> dict[str, tuple[str, str]]:

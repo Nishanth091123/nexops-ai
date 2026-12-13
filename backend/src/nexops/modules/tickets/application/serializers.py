@@ -45,6 +45,9 @@ class Lookup:
         user_ids |= {u for u in extra_user_ids if u}
         cat_ids = {c for t in tickets for c in (t.category_id, t.subcategory_id) if c}
         group_ids = {t.assignment_group_id for t in tickets if t.assignment_group_id}
+        from nexops.services.ticket_intelligence.service import latest_confidence
+
+        self.ai_confidence = latest_confidence(db, [t.id for t in tickets])
         self.users = (
             {
                 u.id: u.full_name
@@ -111,9 +114,10 @@ def summary(t: Ticket, lk: Lookup, now: datetime | None = None) -> TicketSummary
         created_at=t.created_at,
         resolution_due_at=t.resolution_due_at,
         sla_state=sla_state(t, now or datetime.now(UTC)),
-        # Filled in by the ML and AI stages (Day 4/5); null means "no model output yet".
+        # Filled in by the ML stage (Day 5); null means "no model output yet".
         sla_risk_score=None,
-        ai_confidence=None,
+        # Confidence of the newest AI classification suggestion; null when there is none.
+        ai_confidence=lk.ai_confidence.get(t.id),
         is_synthetic=t.is_synthetic,
     )
 

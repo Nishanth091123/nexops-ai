@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 
+from nexops.ai_platform.models import LlmUsage, PromptVersion
 from nexops.api.deps import AppSettings, DbSession, Principal, require
 from nexops.core.errors import Conflict, NotFound, ValidationFailed
 from nexops.modules.admin.application import integrations
@@ -257,3 +258,84 @@ def test_integration(
     )
     db.commit()
     return result
+
+
+AiAdmin = Annotated[Principal, Depends(require("ai.configure"))]
+RANGE_DAYS = {"7d": 7, "30d": 30, "90d": 90}
+
+
+class AiUsageRow(BaseModel):
+    service: str
+    provider: str
+    model: str
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    p95_latency_ms: int
+    error_rate: float
+
+
+class PromptOut(BaseModel):
+    name: str
+    version: int
+    status: Literal["draft", "active", "retired"]
+    model_hint: str | None
+    created_at: datetime
+
+
+@router.get("/ai-usage", operation_id="getAiUsage")
+def ai_usage(
+    p: AiAdmin, db: DbSession, range: Literal["7d", "30d", "90d"] = "30d"
+) -> list[AiUsageRow]:
+    since = datetime.now(UTC) - timedelta(days=RANGE_DAYS[range])
+    rows = db.execute(
+        select(
+            LlmUsage.service,
+            LlmUsage.provider,
+            LlmUsage.model,
+            func.count(),
+            func.coalesce(func.sum(LlmUsage.input_tokens), 0),
+            func.coalesce(func.sum(LlmUsage.output_tokens), 0),
+            func.coalesce(func.sum(LlmUsage.cost_usd), 0),
+            func.percentile_cont(0.95).within_group(LlmUsage.latency_ms),
+            func.avg(case((LlmUsage.outcome.in_(("ok", "fallback")), 0.0), else_=1.0)),
+        )
+        .where(LlmUsage.tenant_id == p.tenant_id, LlmUsage.created_at >= since)
+        .group_by(LlmUsage.service, LlmUsage.provider, LlmUsage.model)
+        .order_by(LlmUsage.service)
+    )
+    return [
+        AiUsageRow(
+            service=r[0],
+            provider=r[1],
+            model=r[2],
+            calls=int(r[3]),
+            input_tokens=int(r[4]),
+            output_tokens=int(r[5]),
+            cost_usd=float(r[6]),
+            p95_latency_ms=int(r[7] or 0),
+            error_rate=round(float(r[8] or 0), 4),
+        )
+        for r in rows
+    ]
+
+
+@router.get("/prompts", operation_id="listPrompts")
+def list_prompts(p: AiAdmin, db: DbSession) -> list[PromptOut]:
+    from nexops.ai_platform.prompts import ALL_PROMPTS, prompt_version_id
+
+    for prompt in ALL_PROMPTS:  # make sure every prompt in code is registered
+        prompt_version_id(db, prompt)
+    db.commit()
+    rows = db.scalars(select(PromptVersion).order_by(PromptVersion.name, PromptVersion.version))
+    return [
+        PromptOut(
+            name=r.name,
+            version=r.version,
+            status=r.status,
+            model_hint=r.model_hint,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
