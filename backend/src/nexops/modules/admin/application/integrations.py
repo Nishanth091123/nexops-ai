@@ -1,0 +1,125 @@
+"""Integration status and live checks. Secrets are never returned; only whether they are set.
+
+Live checks make a real, read-only call (listing a model, an SMTP handshake). A missing key is
+reported as ``not_configured`` with setup steps; it is never shown as working.
+"""
+
+from __future__ import annotations
+
+import smtplib
+import ssl
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+
+from nexops.core.config import Settings
+
+DEFINITIONS: dict[str, str] = {
+    "gemini": "Google Gemini (primary LLM)",
+    "fallback_llm": "Fallback LLM (Ollama or OpenAI-compatible)",
+    "embeddings": "Embedding model (knowledge search)",
+    "smtp": "Email (SMTP)",
+    "simulated_env": "Simulated IT environment (automation)",
+}
+
+
+def _row(key: str, status: str, detail: str | None, checked: bool = False) -> dict[str, Any]:
+    return {
+        "key": key,
+        "name": DEFINITIONS[key],
+        "status": status,
+        "detail": detail,
+        "last_checked_at": datetime.now(UTC) if checked else None,
+    }
+
+
+def status_of(key: str, settings: Settings) -> dict[str, Any]:
+    if key == "gemini":
+        if settings.gemini_api_key is None:
+            return _row(
+                key,
+                "not_configured",
+                "Set GEMINI_API_KEY (Google AI Studio key) and optionally GEMINI_MODEL "
+                "in the backend environment, then restart the API. "
+                "AI features stay off until then.",
+            )
+        return _row(
+            key, "configured", f"Model: {settings.gemini_model}. Use Test to check the key."
+        )
+    if key == "fallback_llm":
+        if not (settings.fallback_llm_base_url and settings.fallback_llm_model):
+            return _row(
+                key,
+                "not_configured",
+                "Optional. Set FALLBACK_LLM_BASE_URL (e.g. http://localhost:11434 for "
+                "Ollama) and FALLBACK_LLM_MODEL to enable provider fallback.",
+            )
+        return _row(
+            key, "configured", f"{settings.fallback_llm_model} at {settings.fallback_llm_base_url}"
+        )
+    if key == "smtp":
+        if not settings.smtp_host:
+            return _row(
+                key,
+                "not_configured",
+                "Set SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD and SMTP_FROM. "
+                "Until then, invitation and reset emails are written to the labelled dev mailbox.",
+            )
+        return _row(key, "configured", f"{settings.smtp_host}:{settings.smtp_port}")
+    if key == "embeddings":
+        return _row(
+            key,
+            "disabled",
+            "Knowledge ingestion and embeddings are built in the AI/RAG stage (Day 4).",
+        )
+    if key == "simulated_env":
+        return _row(
+            key, "disabled", "Approval-gated automation is built in the automation stage (Day 5)."
+        )
+    raise KeyError(key)
+
+
+def list_status(settings: Settings) -> list[dict[str, Any]]:
+    return [status_of(k, settings) for k in DEFINITIONS]
+
+
+def test(key: str, settings: Settings) -> dict[str, Any]:
+    row = status_of(key, settings)
+    if row["status"] != "configured":
+        return {**row, "last_checked_at": datetime.now(UTC)}
+    try:
+        if key == "gemini":
+            assert settings.gemini_api_key is not None
+            resp = httpx.get(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_model}",
+                headers={"x-goog-api-key": settings.gemini_api_key.get_secret_value()},
+                timeout=10,
+            )
+            if resp.status_code != 200:
+                return _row(
+                    key,
+                    "error",
+                    f"Gemini answered HTTP {resp.status_code}. Check the key and model name.",
+                    True,
+                )
+            return _row(
+                key,
+                "configured",
+                f"Key accepted; model {settings.gemini_model} is available.",
+                True,
+            )
+        if key == "fallback_llm":
+            resp = httpx.get(f"{settings.fallback_llm_base_url.rstrip('/')}/api/tags", timeout=5)  # type: ignore[union-attr]
+            if resp.status_code != 200:
+                return _row(key, "error", f"Fallback LLM answered HTTP {resp.status_code}.", True)
+            return _row(key, "configured", "Fallback LLM server is reachable.", True)
+        if key == "smtp":
+            with smtplib.SMTP(settings.smtp_host or "", settings.smtp_port, timeout=10) as smtp:
+                smtp.starttls(context=ssl.create_default_context())
+                if settings.smtp_username and settings.smtp_password:
+                    smtp.login(settings.smtp_username, settings.smtp_password.get_secret_value())
+            return _row(key, "configured", "SMTP login succeeded.", True)
+    except (httpx.HTTPError, OSError, smtplib.SMTPException) as exc:
+        return _row(key, "error", f"Check failed: {type(exc).__name__}.", True)
+    return {**row, "last_checked_at": datetime.now(UTC)}

@@ -1,7 +1,8 @@
-"""FastAPI application factory. Routers are added module by module as each one is built."""
+"""FastAPI application factory: middleware, error handling and the module routers."""
 
 from __future__ import annotations
 
+import ipaddress
 import uuid
 from collections.abc import Awaitable, Callable
 
@@ -10,9 +11,36 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from nexops.api import health
 from nexops.core.config import Environment, get_settings
+from nexops.core.context import set_request_context
+from nexops.core.errors import install_error_handlers
+from nexops.modules.admin.api import routes as admin_routes
+from nexops.modules.analytics.api import routes as analytics_routes
+from nexops.modules.audit.api import routes as audit_routes
+from nexops.modules.identity.api import admin_routes as identity_admin_routes
+from nexops.modules.identity.api import auth_routes
+from nexops.modules.notifications.api import routes as notification_routes
+from nexops.modules.tickets.api import routes as ticket_routes
 
 API_PREFIX = "/api/v1"
 REQUEST_ID_HEADER = "X-Request-ID"
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
+API_CSP = "default-src 'none'; frame-ancestors 'none'"
+
+
+def _client_ip(request: Request, trust_proxy: bool) -> str | None:
+    """Client IP for audit and rate limits; anything that is not a valid IP becomes None."""
+    candidate = request.client.host if request.client else None
+    if trust_proxy and (forwarded := request.headers.get("X-Forwarded-For", "")):
+        candidate = forwarded.split(",")[0].strip()
+    try:
+        return str(ipaddress.ip_address(candidate)) if candidate else None
+    except ValueError:
+        return None
 
 
 def create_app() -> FastAPI:
@@ -24,10 +52,12 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title=settings.app_name,
-        version="0.1.0",
+        version="0.2.0",
         docs_url=f"{API_PREFIX}/docs",
         openapi_url=f"{API_PREFIX}/openapi.json",
+        redoc_url=None,
     )
+    install_error_handlers(app)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -40,11 +70,11 @@ def create_app() -> FastAPI:
             "Idempotency-Key",
             REQUEST_ID_HEADER,
         ],
-        expose_headers=[REQUEST_ID_HEADER],
+        expose_headers=[REQUEST_ID_HEADER, "Retry-After", "Content-Disposition"],
     )
 
     @app.middleware("http")
-    async def request_id(
+    async def request_context(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         # Accept a caller's ID only if it looks like a UUID, so log lines cannot be injected.
@@ -54,11 +84,34 @@ def create_app() -> FastAPI:
         except ValueError:
             rid = str(uuid.uuid4())
         request.state.request_id = rid
+        set_request_context(
+            rid,
+            _client_ip(request, settings.trust_proxy_headers),
+            request.headers.get("User-Agent"),
+        )
         response = await call_next(request)
         response.headers[REQUEST_ID_HEADER] = rid
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        if not request.url.path.startswith(f"{API_PREFIX}/docs"):
+            response.headers.setdefault("Content-Security-Policy", API_CSP)
+        if settings.environment == Environment.PRODUCTION:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=63072000; includeSubDomains"
+            )
         return response
 
-    app.include_router(health.router, prefix=API_PREFIX)
+    for router in (
+        health.router,
+        auth_routes.router,
+        identity_admin_routes.router,
+        ticket_routes.router,
+        analytics_routes.router,
+        admin_routes.router,
+        audit_routes.router,
+        notification_routes.router,
+    ):
+        app.include_router(router, prefix=API_PREFIX)
     return app
 
 

@@ -49,7 +49,13 @@ class TicketLinkType(StrEnum):
 # Allowed status transitions; anything else is rejected by the application layer.
 ALLOWED_TRANSITIONS: dict[TicketStatus, frozenset[TicketStatus]] = {
     TicketStatus.NEW: frozenset(
-        {TicketStatus.TRIAGED, TicketStatus.IN_PROGRESS, TicketStatus.RESOLVED, TicketStatus.CLOSED}
+        {
+            TicketStatus.TRIAGED,
+            TicketStatus.IN_PROGRESS,
+            TicketStatus.ESCALATED,
+            TicketStatus.RESOLVED,
+            TicketStatus.CLOSED,
+        }
     ),
     TicketStatus.TRIAGED: frozenset(
         {TicketStatus.IN_PROGRESS, TicketStatus.ESCALATED, TicketStatus.RESOLVED}
@@ -58,7 +64,12 @@ ALLOWED_TRANSITIONS: dict[TicketStatus, frozenset[TicketStatus]] = {
         {TicketStatus.WAITING_ON_USER, TicketStatus.ESCALATED, TicketStatus.RESOLVED}
     ),
     TicketStatus.WAITING_ON_USER: frozenset(
-        {TicketStatus.IN_PROGRESS, TicketStatus.RESOLVED, TicketStatus.CLOSED}
+        {
+            TicketStatus.IN_PROGRESS,
+            TicketStatus.ESCALATED,
+            TicketStatus.RESOLVED,
+            TicketStatus.CLOSED,
+        }
     ),
     TicketStatus.ESCALATED: frozenset({TicketStatus.IN_PROGRESS, TicketStatus.RESOLVED}),
     TicketStatus.RESOLVED: frozenset({TicketStatus.CLOSED, TicketStatus.IN_PROGRESS}),

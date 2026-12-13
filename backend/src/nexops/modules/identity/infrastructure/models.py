@@ -107,7 +107,8 @@ class User(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     failed_login_count: Mapped[int] = mapped_column(nullable=False, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    roles: Mapped[list[Role]] = relationship(secondary=user_roles)
+    roles: Mapped[list[Role]] = relationship(secondary=user_roles, lazy="selectin")
+    department: Mapped[Department | None] = relationship(lazy="joined")
 
 
 class Invitation(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):

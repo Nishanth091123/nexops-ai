@@ -35,6 +35,10 @@ class Settings(BaseSettings):
 
     environment: Environment = Environment.DEVELOPMENT
     app_name: str = "NexOps AI"
+    # Single tenant until multi-tenant onboarding (ADR 0012); every row still carries tenant_id.
+    default_tenant_slug: str = "default"
+    # Public URL of the web app, used in invitation and password-reset links.
+    frontend_url: str = "http://localhost:5173"
 
     # Database: local Postgres + pgvector by default; set to the Neon URL in the cloud.
     database_url: str = "postgresql+psycopg://nexops:nexops@localhost:5432/nexops"
@@ -46,6 +50,14 @@ class Settings(BaseSettings):
     access_token_minutes: int = 15
     refresh_token_days: int = 14
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+    # Refresh cookie "Secure" flag. Default: on everywhere except development/test over http.
+    cookie_secure: bool | None = None
+    # Read the client IP from X-Forwarded-For (only behind a trusted reverse proxy).
+    trust_proxy_headers: bool = False
+    max_failed_logins: int = 5
+    lockout_minutes: int = 15
+    invitation_days: int = 7
+    password_reset_minutes: int = 30
 
     # AI providers (empty = not configured; the UI shows a labelled setup state)
     gemini_api_key: SecretStr | None = None
@@ -60,6 +72,7 @@ class Settings(BaseSettings):
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
     smtp_from: str = "NexOps AI <no-reply@nexops.local>"
+    dev_mailbox_dir: str = "./var/dev-mailbox"
 
     # Uploads
     storage_dir: str = "./var/storage"
@@ -73,6 +86,12 @@ class Settings(BaseSettings):
             if value.startswith(prefix):
                 return "postgresql+psycopg://" + value[len(prefix) :]
         return value
+
+    @property
+    def refresh_cookie_secure(self) -> bool:
+        if self.cookie_secure is not None:
+            return self.cookie_secure
+        return self.environment == Environment.PRODUCTION
 
     @property
     def gemini_state(self) -> IntegrationState:

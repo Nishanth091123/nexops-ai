@@ -1,0 +1,180 @@
+"""Build ticket API models with batched lookups (no N+1 queries)."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterable, Sequence
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from nexops.modules.identity.infrastructure.models import Department, User
+from nexops.modules.tickets.api.schemas import (
+    AttachmentOut,
+    CategoryRef,
+    CommentOut,
+    TicketDetail,
+    TicketSummary,
+    UserRef,
+)
+from nexops.modules.tickets.domain.sla import format_number, sla_state
+from nexops.modules.tickets.infrastructure.models import (
+    AssignmentGroup,
+    SatisfactionRating,
+    Ticket,
+    TicketAttachment,
+    TicketCategory,
+    TicketComment,
+)
+
+
+class Lookup:
+    """Names of users, categories and groups referenced by a batch of tickets."""
+
+    def __init__(
+        self,
+        db: Session,
+        tickets: Iterable[Ticket],
+        extra_user_ids: Iterable[uuid.UUID | None] = (),
+    ) -> None:
+        tickets = list(tickets)
+        user_ids = {t.requester_id for t in tickets} | {
+            t.assignee_id for t in tickets if t.assignee_id
+        }
+        user_ids |= {u for u in extra_user_ids if u}
+        cat_ids = {c for t in tickets for c in (t.category_id, t.subcategory_id) if c}
+        group_ids = {t.assignment_group_id for t in tickets if t.assignment_group_id}
+        self.users = (
+            {
+                u.id: u.full_name
+                for u in db.execute(select(User.id, User.full_name).where(User.id.in_(user_ids)))
+            }
+            if user_ids
+            else {}
+        )
+        self.categories = (
+            {
+                c.id: c.name
+                for c in db.execute(
+                    select(TicketCategory.id, TicketCategory.name).where(
+                        TicketCategory.id.in_(cat_ids)
+                    )
+                )
+            }
+            if cat_ids
+            else {}
+        )
+        self.groups = (
+            {
+                g.id: g.name
+                for g in db.execute(
+                    select(AssignmentGroup.id, AssignmentGroup.name).where(
+                        AssignmentGroup.id.in_(group_ids)
+                    )
+                )
+            }
+            if group_ids
+            else {}
+        )
+
+    def user(self, user_id: uuid.UUID | None) -> UserRef | None:
+        if user_id is None:
+            return None
+        return UserRef(id=user_id, full_name=self.users.get(user_id, "Deleted user"))
+
+    def category(self, category_id: uuid.UUID | None) -> CategoryRef | None:
+        if category_id is None or category_id not in self.categories:
+            return None
+        return CategoryRef(id=category_id, name=self.categories[category_id])
+
+    def group(self, group_id: uuid.UUID | None) -> CategoryRef | None:
+        if group_id is None or group_id not in self.groups:
+            return None
+        return CategoryRef(id=group_id, name=self.groups[group_id])
+
+
+def summary(t: Ticket, lk: Lookup, now: datetime | None = None) -> TicketSummary:
+    requester = lk.user(t.requester_id)
+    assert requester is not None
+    return TicketSummary(
+        id=t.id,
+        number=format_number(t.number),
+        title=t.title,
+        status=t.status,
+        priority=t.priority,
+        severity=t.severity,
+        category=lk.category(t.category_id),
+        requester=requester,
+        assignee=lk.user(t.assignee_id),
+        assignment_group=lk.group(t.assignment_group_id),
+        created_at=t.created_at,
+        resolution_due_at=t.resolution_due_at,
+        sla_state=sla_state(t, now or datetime.now(UTC)),
+        # Filled in by the ML and AI stages (Day 4/5); null means "no model output yet".
+        sla_risk_score=None,
+        ai_confidence=None,
+        is_synthetic=t.is_synthetic,
+    )
+
+
+def summaries(db: Session, tickets: Sequence[Ticket]) -> list[TicketSummary]:
+    lk = Lookup(db, tickets)
+    now = datetime.now(UTC)
+    return [summary(t, lk, now) for t in tickets]
+
+
+def detail(db: Session, t: Ticket, *, include_internal: bool) -> TicketDetail:
+    comment_stmt = select(TicketComment).where(TicketComment.ticket_id == t.id)
+    if not include_internal:
+        comment_stmt = comment_stmt.where(TicketComment.is_internal.is_(False))
+    comments = list(db.scalars(comment_stmt.order_by(TicketComment.created_at, TicketComment.id)))
+    attachments = list(
+        db.scalars(
+            select(TicketAttachment)
+            .where(TicketAttachment.ticket_id == t.id)
+            .order_by(TicketAttachment.created_at)
+        )
+    )
+    rating = db.scalar(select(SatisfactionRating.score).where(SatisfactionRating.ticket_id == t.id))
+    lk = Lookup(db, [t], (c.author_id for c in comments))
+    dept = db.get(Department, t.department_id) if t.department_id else None
+    base = summary(t, lk)
+    return TicketDetail(
+        **base.model_dump(),
+        description=t.description,
+        source=t.source,
+        subcategory=lk.category(t.subcategory_id),
+        urgency_score=t.urgency_score,
+        entities=t.entities,
+        category_set_by=t.category_set_by,
+        priority_set_by=t.priority_set_by,
+        response_due_at=t.response_due_at,
+        first_response_at=t.first_response_at,
+        resolved_at=t.resolved_at,
+        resolution_notes=t.resolution_notes,
+        escalation_level=t.escalation_level,
+        rating=rating,
+        department=CategoryRef(id=dept.id, name=dept.name) if dept else None,
+        comments=[
+            CommentOut(
+                id=c.id,
+                author=lk.user(c.author_id),
+                body=c.body,
+                is_internal=c.is_internal,
+                is_ai_generated=c.is_ai_generated,
+                created_at=c.created_at,
+            )
+            for c in comments
+        ],
+        attachments=[
+            AttachmentOut(
+                id=a.id,
+                filename=a.original_filename,
+                content_type=a.content_type,
+                size_bytes=a.size_bytes,
+                created_at=a.created_at,
+            )
+            for a in attachments
+        ],
+    )

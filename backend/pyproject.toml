@@ -19,6 +19,7 @@ dependencies = [
     "python-multipart>=0.0.20",
     "redis>=5.2",
     "structlog>=24.4",
+    "httpx>=0.28",
 ]
 
 [dependency-groups]
