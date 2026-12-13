@@ -10,6 +10,10 @@ export default defineConfig({
     // The API runs on :8000 in development; same-origin /api avoids CORS and keeps cookies SameSite=Strict.
     proxy: { '/api': 'http://localhost:8000' },
   },
+  build: {
+    // The main chunk is ~170 kB gzip (React, router, TanStack Query, zod); charts load lazily with the dashboard.
+    chunkSizeWarningLimit: 600,
+  },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],

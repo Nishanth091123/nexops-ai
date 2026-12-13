@@ -1,0 +1,138 @@
+// Types mirroring docs/api/openapi.yaml (the API contract).
+
+export type UserStatus = 'invited' | 'active' | 'disabled'
+export type TicketStatus = 'new' | 'triaged' | 'in_progress' | 'waiting_on_user' | 'escalated' | 'resolved' | 'closed'
+export type Priority = 'P1' | 'P2' | 'P3' | 'P4'
+export type Severity = 'critical' | 'high' | 'medium' | 'low'
+export type SlaState = 'ok' | 'at_risk' | 'breached' | 'met' | 'paused'
+
+export interface Ref { id: string; full_name?: string; name?: string }
+export interface UserRef { id: string; full_name: string }
+export interface CategoryRef { id: string; name: string }
+export interface Department { id: string; name: string; description?: string | null }
+
+export interface User {
+  id: string
+  email: string
+  full_name: string
+  status: UserStatus
+  department: Department | null
+  job_title: string | null
+  phone: string | null
+  roles: string[]
+  last_login_at: string | null
+}
+export interface CurrentUser extends User { permissions: string[] }
+
+export interface TokenResponse {
+  access_token: string
+  token_type: 'bearer'
+  expires_in: number
+  csrf_token: string
+  user: CurrentUser
+}
+
+export interface TicketSummary {
+  id: string
+  number: string
+  title: string
+  status: TicketStatus
+  priority: Priority
+  severity: Severity
+  category: CategoryRef | null
+  requester: UserRef
+  assignee: UserRef | null
+  assignment_group: CategoryRef | null
+  created_at: string
+  resolution_due_at: string | null
+  sla_state: SlaState
+  sla_risk_score: number | null
+  ai_confidence: number | null
+  is_synthetic: boolean
+}
+export interface Comment {
+  id: string
+  author: UserRef | null
+  body: string
+  is_internal: boolean
+  is_ai_generated: boolean
+  created_at: string
+}
+export interface Attachment { id: string; filename: string; content_type: string; size_bytes: number; created_at: string }
+export interface TicketDetail extends TicketSummary {
+  description: string
+  source: string
+  subcategory: CategoryRef | null
+  urgency_score: number | null
+  category_set_by: 'ai' | 'human' | null
+  priority_set_by: 'ai' | 'human' | null
+  response_due_at: string | null
+  first_response_at: string | null
+  resolved_at: string | null
+  resolution_notes: string | null
+  escalation_level: number
+  rating: number | null
+  department: CategoryRef | null
+  comments: Comment[]
+  attachments: Attachment[]
+}
+export interface Page<T> { items: T[]; next_cursor: string | null }
+export interface HistoryEntry {
+  event: string
+  actor_type: 'user' | 'ai' | 'system'
+  actor: UserRef | null
+  field: string | null
+  old_value: string | null
+  new_value: string | null
+  created_at: string
+}
+export interface Category {
+  id: string
+  name: string
+  description: string | null
+  is_active: boolean
+  default_group_id: string | null
+  subcategories: CategoryRef[]
+}
+export interface AssignmentGroup { id: string; name: string; members: UserRef[] }
+
+export interface Kpi { value: number | null; previous: number | null; unit: 'count' | 'percent' | 'hours' | 'score' }
+export interface DashboardSummary {
+  range: string
+  total: Kpi
+  open: Kpi
+  resolved: Kpi
+  avg_resolution_hours: Kpi
+  sla_compliance: Kpi
+  satisfaction: Kpi
+  pending_approvals: number
+  contains_synthetic: boolean
+}
+export interface TrendPoint { date: string; created: number; resolved: number }
+export interface CategoryShare { category: string; count: number; share: number }
+export interface WorkloadRow { name: string; kind: 'engineer' | 'group'; open: number; at_risk: number; avg_age_hours: number | null }
+export interface ActivityItem {
+  kind: 'ticket_created' | 'ticket_resolved' | 'ticket_escalated' | 'approval_requested' | 'automation_executed'
+  title: string
+  ticket_id: string | null
+  actor: UserRef | null
+  created_at: string
+}
+export interface Notification {
+  id: string
+  kind: string
+  title: string
+  body: string | null
+  link: string | null
+  read_at: string | null
+  created_at: string
+}
+export interface NotificationList { unread_count: number; items: Notification[] }
+export interface SessionInfo {
+  id: string
+  user_agent: string | null
+  ip_address: string | null
+  created_at: string
+  last_used_at: string | null
+  current: boolean
+}

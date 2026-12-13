@@ -12,7 +12,6 @@ open to give the demo a realistic working backlog.
 from __future__ import annotations
 
 import argparse
-import os
 import random
 import uuid
 from dataclasses import dataclass
@@ -459,7 +458,12 @@ def main() -> None:  # pragma: no cover - CLI wrapper
     parser.add_argument(
         "--demo", action="store_true", help="also create demo users and synthetic tickets"
     )
-    parser.add_argument("--demo-password", default=os.environ.get("SEED_DEMO_PASSWORD"))
+    configured = get_settings().seed_demo_password
+    parser.add_argument(
+        "--demo-password",
+        default=configured.get_secret_value() if configured else None,
+        help="defaults to SEED_DEMO_PASSWORD from the environment or .env",
+    )
     parser.add_argument("--days", type=int, default=90)
     parser.add_argument("--per-day", type=float, default=30.0)
     parser.add_argument("--seed", type=int, default=42)

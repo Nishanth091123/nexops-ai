@@ -15,3 +15,4 @@ var/
 mlruns/
 *.log
 .DS_Store
+dump.rdb

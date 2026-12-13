@@ -1,0 +1,685 @@
+import { useState, type ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, Download, Link2, Lock, Paperclip, Send, Star } from 'lucide-react'
+import { api, download, ApiError } from '../lib/api'
+import { useAuth } from '../lib/auth'
+import { dateTime, fileSize, relativeTime, STATUS_LABEL } from '../lib/format'
+import { OPEN_STATUSES, statusMenuOptions } from '../lib/tickets'
+import { useToast } from '../lib/toast'
+import type { AssignmentGroup, Category, HistoryEntry, Page, TicketDetail, TicketSummary } from '../lib/types'
+import { cn } from '../lib/cn'
+import { Button } from '../components/ui/Button'
+import { Card } from '../components/ui/Card'
+import { Badge, HonestyLabel } from '../components/ui/Badge'
+import { Dialog } from '../components/ui/Dialog'
+import { Field, Input, Select, Textarea } from '../components/ui/Field'
+import { EmptyState, ErrorState, LoadingBlock, Spinner } from '../components/ui/States'
+import { PriorityBadge, SlaBadge, StatusBadge } from '../components/tickets/TicketBadges'
+
+type DialogKind = 'assign' | 'edit' | 'escalate' | 'resolve' | 'reopen' | 'rate' | 'link' | null
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-4 py-1.5 text-sm">
+      <dt className="text-text-muted">{label}</dt>
+      <dd className="text-right">{children}</dd>
+    </div>
+  )
+}
+
+export function TicketDetailPage() {
+  const { id = '' } = useParams()
+  const { user, can } = useAuth()
+  const navigate = useNavigate()
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const [dialog, setDialog] = useState<DialogKind>(null)
+  const [tab, setTab] = useState<'conversation' | 'history' | 'related'>('conversation')
+  const ticket = useQuery({ queryKey: ['ticket', id], queryFn: () => api.get<TicketDetail>(`/tickets/${id}`) })
+
+  const staff = can('ticket.update')
+  const refresh = (t?: TicketDetail) => {
+    if (t) queryClient.setQueryData(['ticket', id], t)
+    void queryClient.invalidateQueries({ queryKey: ['ticket', id] })
+    void queryClient.invalidateQueries({ queryKey: ['tickets'] })
+    void queryClient.invalidateQueries({ queryKey: ['history', id] })
+  }
+  const action = useMutation({
+    mutationFn: ({ path, body, method = 'POST' }: { path: string; body: unknown; method?: 'POST' | 'PATCH' | 'PUT' }) =>
+      method === 'PATCH' ? api.patch<TicketDetail>(path, body) : method === 'PUT' ? api.put<TicketDetail>(path, body) : api.post<TicketDetail>(path, body),
+    onSuccess: (data, vars) => {
+      refresh(vars.method === 'PUT' ? undefined : data)
+      setDialog(null)
+      toast.success('Saved.')
+    },
+    onError: toast.error,
+  })
+  const run = (path: string, body: unknown, method?: 'POST' | 'PATCH' | 'PUT') => action.mutate({ path, body, method })
+
+  if (ticket.isLoading) return <LoadingBlock rows={10} />
+  if (ticket.isError)
+    return (
+      <Card>
+        {ticket.error instanceof ApiError && ticket.error.status === 404 ? (
+          <EmptyState title="Ticket not found" action={<Button onClick={() => void navigate('/tickets')}>Back to tickets</Button>}>
+            It does not exist or you do not have access to it.
+          </EmptyState>
+        ) : (
+          <ErrorState error={ticket.error} onRetry={() => void ticket.refetch()} />
+        )}
+      </Card>
+    )
+  const t = ticket.data!
+  const isRequester = t.requester.id === user?.id
+  const open = OPEN_STATUSES.includes(t.status)
+  const canEscalate = open && (staff || (isRequester && t.escalation_level === 0))
+  const canReopen = t.status === 'resolved' && (staff || isRequester)
+  const canRate = isRequester && (t.status === 'resolved' || t.status === 'closed')
+  const statusOptions = staff ? statusMenuOptions(t.status) : []
+
+  return (
+    <div className="mx-auto max-w-[1400px] space-y-5">
+      <Button variant="ghost" size="sm" onClick={() => void navigate('/tickets')}>
+        <ArrowLeft className="size-4" /> All tickets
+      </Button>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 space-y-2">
+          <p className="font-mono text-sm text-text-muted">{t.number}</p>
+          <h1 className="text-2xl font-semibold break-words">{t.title}</h1>
+          <div className="flex flex-wrap gap-2">
+            <StatusBadge status={t.status} />
+            <PriorityBadge priority={t.priority} />
+            <SlaBadge state={t.sla_state} />
+            {t.escalation_level > 0 && <Badge tone="danger">Escalation level {t.escalation_level}</Badge>}
+            {t.is_synthetic && <HonestyLabel kind="synthetic" />}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {staff && statusOptions.length > 0 && (
+            <Select
+              aria-label="Change status"
+              className="w-48"
+              value=""
+              disabled={action.isPending}
+              onChange={(e) => e.target.value && run(`/tickets/${t.id}`, { status: e.target.value }, 'PATCH')}
+            >
+              <option value="">Move to…</option>
+              {statusOptions.map((s) => (
+                <option key={s} value={s}>
+                  {STATUS_LABEL[s]}
+                </option>
+              ))}
+            </Select>
+          )}
+          {can('ticket.assign') && t.status !== 'closed' && (
+            <Button variant="secondary" onClick={() => setDialog('assign')}>
+              Assign
+            </Button>
+          )}
+          {staff && t.status !== 'closed' && (
+            <Button variant="secondary" onClick={() => setDialog('edit')}>
+              Edit
+            </Button>
+          )}
+          {canEscalate && (
+            <Button variant="secondary" onClick={() => setDialog('escalate')}>
+              Escalate
+            </Button>
+          )}
+          {canReopen && (
+            <Button variant="secondary" onClick={() => setDialog('reopen')}>
+              Reopen
+            </Button>
+          )}
+          {canRate && (
+            <Button variant="ai" onClick={() => setDialog('rate')}>
+              <Star className="size-4" /> {t.rating ? `Rated ${t.rating}/5` : 'Rate support'}
+            </Button>
+          )}
+          {staff && open && <Button onClick={() => setDialog('resolve')}>Resolve</Button>}
+        </div>
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-3">
+        <div className="space-y-5 xl:col-span-2">
+          <Card className="rounded-panel">
+            <h2 className="mb-2 text-sm font-semibold text-text-muted">Description</h2>
+            <p className="whitespace-pre-wrap break-words">{t.description}</p>
+            {t.resolution_notes && (
+              <div className="mt-4 rounded-card border border-success/30 bg-success/5 p-3">
+                <p className="text-xs font-semibold text-success">Resolution</p>
+                <p className="mt-1 text-sm whitespace-pre-wrap">{t.resolution_notes}</p>
+              </div>
+            )}
+          </Card>
+
+          <Card className="rounded-panel">
+            <div role="tablist" className="mb-4 flex gap-1 border-b border-border">
+              {(['conversation', 'history', ...(can('ticket.read.all') ? ['related'] : [])] as const).map((name) => (
+                <button
+                  key={name}
+                  role="tab"
+                  aria-selected={tab === name}
+                  onClick={() => setTab(name as typeof tab)}
+                  className={cn('-mb-px border-b-2 px-3 py-2 text-sm capitalize', tab === name ? 'border-primary text-text' : 'border-transparent text-text-muted hover:text-text')}
+                >
+                  {name}
+                  {name === 'conversation' && ` (${t.comments.length})`}
+                </button>
+              ))}
+            </div>
+            {tab === 'conversation' && <Conversation ticket={t} onChange={() => refresh()} />}
+            {tab === 'history' && <History ticketId={t.id} />}
+            {tab === 'related' && <Related ticketId={t.id} onLink={() => setDialog('link')} canLink={staff} />}
+          </Card>
+        </div>
+
+        <div className="space-y-5">
+          <Card className="rounded-panel">
+            <h2 className="mb-2 font-semibold">Details</h2>
+            <dl className="divide-y divide-border/60">
+              <Row label="Requester">{t.requester.full_name}</Row>
+              {t.department && <Row label="Department">{t.department.name}</Row>}
+              <Row label="Category">
+                {t.category?.name ?? 'Uncategorised'}
+                {t.subcategory && ` / ${t.subcategory.name}`}
+              </Row>
+              <Row label="Group">{t.assignment_group?.name ?? '—'}</Row>
+              <Row label="Assignee">{t.assignee?.full_name ?? 'Unassigned'}</Row>
+              <Row label="Severity">
+                <span className="capitalize">{t.severity}</span>
+              </Row>
+              <Row label="Source">
+                <span className="capitalize">{t.source}</span>
+              </Row>
+              <Row label="Created">{dateTime(t.created_at)}</Row>
+              <Row label="Response due">{dateTime(t.response_due_at)}</Row>
+              <Row label="First response">{dateTime(t.first_response_at)}</Row>
+              <Row label="Resolution due">{dateTime(t.resolution_due_at)}</Row>
+              {t.resolved_at && <Row label="Resolved">{dateTime(t.resolved_at)}</Row>}
+            </dl>
+          </Card>
+          <Attachments ticket={t} canUpload={t.status !== 'closed' && (staff || isRequester)} onChange={() => refresh()} />
+        </div>
+      </div>
+
+      <AssignDialog open={dialog === 'assign'} ticket={t} onClose={() => setDialog(null)} onSave={(b) => run(`/tickets/${t.id}/assign`, b)} busy={action.isPending} />
+      <EditDialog open={dialog === 'edit'} ticket={t} onClose={() => setDialog(null)} onSave={(b) => run(`/tickets/${t.id}`, b, 'PATCH')} busy={action.isPending} />
+      <ReasonDialog
+        open={dialog === 'escalate'}
+        title="Escalate ticket"
+        label="Why does this need escalation?"
+        submit="Escalate"
+        onClose={() => setDialog(null)}
+        onSave={(reason) => run(`/tickets/${t.id}/escalate`, { reason })}
+        busy={action.isPending}
+        hint={staff ? undefined : 'You can escalate a ticket once. IT will be notified.'}
+      />
+      <ReasonDialog open={dialog === 'reopen'} title="Reopen ticket" label="What is still wrong?" submit="Reopen" onClose={() => setDialog(null)} onSave={(reason) => run(`/tickets/${t.id}/reopen`, { reason })} busy={action.isPending} />
+      <ReasonDialog
+        open={dialog === 'resolve'}
+        title="Resolve ticket"
+        label="Resolution notes (visible to the requester)"
+        submit="Resolve"
+        max={10000}
+        onClose={() => setDialog(null)}
+        onSave={(notes) => run(`/tickets/${t.id}/resolve`, { resolution_notes: notes })}
+        busy={action.isPending}
+      />
+      <RateDialog open={dialog === 'rate'} initial={t.rating} onClose={() => setDialog(null)} onSave={(b) => run(`/tickets/${t.id}/rating`, b, 'PUT')} busy={action.isPending} />
+      <LinkDialog open={dialog === 'link'} ticket={t} onClose={() => setDialog(null)} onLinked={() => { setDialog(null); void queryClient.invalidateQueries({ queryKey: ['related', t.id] }) }} />
+    </div>
+  )
+}
+
+function Conversation({ ticket, onChange }: { ticket: TicketDetail; onChange: () => void }) {
+  const { can } = useAuth()
+  const toast = useToast()
+  const [body, setBody] = useState('')
+  const [internal, setInternal] = useState(false)
+  const send = useMutation({
+    mutationFn: () => api.post(`/tickets/${ticket.id}/comments`, { body: body.trim(), is_internal: internal }),
+    onSuccess: () => {
+      setBody('')
+      onChange()
+    },
+    onError: toast.error,
+  })
+  return (
+    <div className="space-y-4">
+      {ticket.comments.length === 0 && <p className="text-sm text-text-muted">No comments yet.</p>}
+      <ul className="space-y-3">
+        {ticket.comments.map((c) => (
+          <li key={c.id} className={cn('rounded-card border p-3', c.is_internal ? 'border-warning/40 bg-warning/5' : 'border-border bg-surface-2/50')}>
+            <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-text-muted">
+              <span className="font-medium text-text">{c.author?.full_name ?? 'System'}</span>
+              {c.is_internal && (
+                <Badge tone="warning">
+                  <Lock className="size-3" /> Internal note
+                </Badge>
+              )}
+              {c.is_ai_generated && <HonestyLabel kind="ai-suggestion" />}
+              <span title={dateTime(c.created_at)}>{relativeTime(c.created_at)}</span>
+            </div>
+            <p className="text-sm whitespace-pre-wrap break-words">{c.body}</p>
+          </li>
+        ))}
+      </ul>
+      {ticket.status !== 'closed' ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (body.trim()) send.mutate()
+          }}
+          className="space-y-2"
+        >
+          <Textarea aria-label="Write a reply" value={body} onChange={(e) => setBody(e.target.value)} maxLength={10000} placeholder={internal ? 'Internal note (only IT staff can see this)' : 'Write a reply'} rows={3} />
+          <div className="flex items-center justify-between gap-2">
+            {can('ticket.note.internal') ? (
+              <label className="inline-flex items-center gap-2 text-sm text-text-muted">
+                <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} className="accent-warning" />
+                Internal note
+              </label>
+            ) : (
+              <span />
+            )}
+            <Button type="submit" disabled={!body.trim() || send.isPending}>
+              {send.isPending ? <Spinner className="size-4 text-white" /> : <Send className="size-4" />} Send
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <p className="text-sm text-text-muted">This ticket is closed. Create a new ticket if the problem comes back.</p>
+      )}
+    </div>
+  )
+}
+
+const EVENT_LABEL: Record<string, string> = {
+  created: 'created the ticket',
+  status_changed: 'changed status',
+  field_changed: 'changed',
+  assigned: 'changed the assignee',
+  group_changed: 'changed the group',
+  escalated: 'escalated the ticket',
+  reopened: 'reopened the ticket',
+  comment_added: 'added a comment',
+  internal_note_added: 'added an internal note',
+  attachment_added: 'attached a file',
+  rated: 'rated the support',
+  linked: 'linked a ticket',
+}
+
+function History({ ticketId }: { ticketId: string }) {
+  const history = useQuery({ queryKey: ['history', ticketId], queryFn: () => api.get<HistoryEntry[]>(`/tickets/${ticketId}/history`) })
+  if (history.isLoading) return <LoadingBlock rows={4} />
+  if (history.isError) return <ErrorState error={history.error} onRetry={() => void history.refetch()} />
+  return (
+    <ol className="space-y-3 border-l border-border pl-4">
+      {history.data?.map((h, i) => (
+        <li key={i} className="text-sm">
+          <span className="font-medium">{h.actor?.full_name ?? (h.actor_type === 'system' ? 'System' : h.actor_type === 'ai' ? 'AI' : 'Someone')}</span>{' '}
+          <span className="text-text-muted">{EVENT_LABEL[h.event] ?? h.event}</span>
+          {h.field && h.event === 'status_changed' && (
+            <span>
+              {' '}
+              {STATUS_LABEL[h.old_value ?? ''] ?? h.old_value} → {STATUS_LABEL[h.new_value ?? ''] ?? h.new_value}
+            </span>
+          )}
+          {h.field && h.event === 'field_changed' && ['priority', 'severity', 'title'].includes(h.field) && (
+            <span>
+              {' '}
+              {h.field}: {h.old_value} → {h.new_value}
+            </span>
+          )}
+          {h.event === 'field_changed' && !['priority', 'severity', 'title'].includes(h.field ?? '') && <span> {h.field}</span>}
+          <span className="block text-xs text-text-subtle">{dateTime(h.created_at)}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function Related({ ticketId, onLink, canLink }: { ticketId: string; onLink: () => void; canLink: boolean }) {
+  const related = useQuery({
+    queryKey: ['related', ticketId],
+    queryFn: () => api.get<{ ticket: TicketSummary; relation: string; direction: string }[]>(`/tickets/${ticketId}/related`),
+  })
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-text-muted">Manually linked tickets. Similar-ticket detection with embeddings arrives with the AI stage.</p>
+      {related.isLoading ? (
+        <LoadingBlock rows={2} />
+      ) : related.isError ? (
+        <ErrorState error={related.error} onRetry={() => void related.refetch()} />
+      ) : related.data?.length ? (
+        <ul className="space-y-2">
+          {related.data.map((r) => (
+            <li key={`${r.ticket.id}-${r.relation}-${r.direction}`} className="flex items-center gap-3 text-sm">
+              <Badge>{r.relation.replace('_', ' ')}{r.direction === 'incoming' ? ' (from)' : ''}</Badge>
+              <Link to={`/tickets/${r.ticket.id}`} className="hover:underline">
+                <span className="font-mono text-text-muted">{r.ticket.number}</span> {r.ticket.title}
+              </Link>
+              <StatusBadge status={r.ticket.status} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-text-muted">No linked tickets.</p>
+      )}
+      {canLink && (
+        <Button variant="secondary" size="sm" onClick={onLink}>
+          <Link2 className="size-4" /> Link a ticket
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function Attachments({ ticket, canUpload, onChange }: { ticket: TicketDetail; canUpload: boolean; onChange: () => void }) {
+  const toast = useToast()
+  const upload = useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData()
+      form.append('file', file)
+      return api.upload(`/tickets/${ticket.id}/attachments`, form)
+    },
+    onSuccess: () => {
+      toast.success('File attached.')
+      onChange()
+    },
+    onError: toast.error,
+  })
+  return (
+    <Card className="rounded-panel">
+      <h2 className="mb-3 font-semibold">Attachments</h2>
+      {ticket.attachments.length === 0 && <p className="text-sm text-text-muted">No files attached.</p>}
+      <ul className="space-y-2">
+        {ticket.attachments.map((a) => (
+          <li key={a.id} className="flex items-center gap-2 text-sm">
+            <Paperclip aria-hidden className="size-4 text-text-muted" />
+            <span className="min-w-0 flex-1 truncate">{a.filename}</span>
+            <span className="text-xs text-text-muted">{fileSize(a.size_bytes)}</span>
+            <button
+              aria-label={`Download ${a.filename}`}
+              className="rounded-control p-1 text-primary-soft hover:bg-surface-2"
+              onClick={() => void download(`/tickets/${ticket.id}/attachments/${a.id}`, undefined, a.filename).catch(toast.error)}
+            >
+              <Download className="size-4" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {canUpload && (
+        <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-control border border-dashed border-border px-3 py-2 text-sm text-text-muted hover:border-primary">
+          {upload.isPending ? <Spinner className="size-4" /> : <Paperclip className="size-4" />}
+          {upload.isPending ? 'Uploading…' : 'Attach a file'}
+          <input
+            type="file"
+            className="sr-only"
+            accept=".png,.jpg,.jpeg,.pdf,.txt,.log,.docx,.xlsx,.zip"
+            disabled={upload.isPending}
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              if (file) upload.mutate(file)
+              e.target.value = ''
+            }}
+          />
+        </label>
+      )}
+    </Card>
+  )
+}
+
+function AssignDialog({ open, ticket, onClose, onSave, busy }: { open: boolean; ticket: TicketDetail; onClose: () => void; onSave: (b: object) => void; busy: boolean }) {
+  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api.get<AssignmentGroup[]>('/assignment-groups'), enabled: open })
+  const [groupId, setGroupId] = useState(ticket.assignment_group?.id ?? '')
+  const [assigneeId, setAssigneeId] = useState(ticket.assignee?.id ?? '')
+  const members = groups.data?.find((g) => g.id === groupId)?.members ?? []
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Assign ticket"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={busy} onClick={() => onSave({ assignment_group_id: groupId || null, assignee_id: assigneeId || null })}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      {groups.isLoading ? (
+        <LoadingBlock rows={2} />
+      ) : (
+        <>
+          <Field label="Assignment group">
+            {(p) => (
+              <Select {...p} value={groupId} onChange={(e) => { setGroupId(e.target.value); setAssigneeId('') }}>
+                <option value="">No group</option>
+                {groups.data?.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label="Assignee" hint={groupId ? 'Members of the selected group.' : 'Choose a group first.'}>
+            {(p) => (
+              <Select {...p} value={assigneeId} disabled={!groupId} onChange={(e) => setAssigneeId(e.target.value)}>
+                <option value="">Unassigned</option>
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.full_name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        </>
+      )}
+    </Dialog>
+  )
+}
+
+function EditDialog({ open, ticket, onClose, onSave, busy }: { open: boolean; ticket: TicketDetail; onClose: () => void; onSave: (b: object) => void; busy: boolean }) {
+  const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.get<Category[]>('/ticket-categories'), enabled: open })
+  const [priority, setPriority] = useState(ticket.priority)
+  const [severity, setSeverity] = useState(ticket.severity)
+  const [categoryId, setCategoryId] = useState(ticket.category?.id ?? '')
+  const [subId, setSubId] = useState(ticket.subcategory?.id ?? '')
+  const subs = categories.data?.find((c) => c.id === categoryId)?.subcategories ?? []
+  const save = () => {
+    const body: Record<string, unknown> = {}
+    if (priority !== ticket.priority) body.priority = priority
+    if (severity !== ticket.severity) body.severity = severity
+    if (categoryId !== (ticket.category?.id ?? '') || subId !== (ticket.subcategory?.id ?? '')) {
+      body.category_id = categoryId || null
+      body.subcategory_id = subId || null
+    }
+    if (Object.keys(body).length === 0) return onClose()
+    onSave(body)
+  }
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Edit classification"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={busy} onClick={save}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <p className="text-xs text-text-muted">Changing the priority recalculates the SLA due times from the policy.</p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Priority">
+          {(p) => (
+            <Select {...p} value={priority} onChange={(e) => setPriority(e.target.value as TicketDetail['priority'])}>
+              {['P1', 'P2', 'P3', 'P4'].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Severity">
+          {(p) => (
+            <Select {...p} value={severity} onChange={(e) => setSeverity(e.target.value as TicketDetail['severity'])}>
+              {['critical', 'high', 'medium', 'low'].map((x) => (
+                <option key={x} value={x}>
+                  {x[0].toUpperCase() + x.slice(1)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Category">
+          {(p) => (
+            <Select {...p} value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setSubId('') }}>
+              <option value="">Uncategorised</option>
+              {categories.data?.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Subcategory">
+          {(p) => (
+            <Select {...p} value={subId} disabled={!subs.length} onChange={(e) => setSubId(e.target.value)}>
+              <option value="">—</option>
+              {subs.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      </div>
+    </Dialog>
+  )
+}
+
+function ReasonDialog(props: { open: boolean; title: string; label: string; submit: string; hint?: string; max?: number; onClose: () => void; onSave: (text: string) => void; busy: boolean }) {
+  const [text, setText] = useState('')
+  const valid = text.trim().length >= 5
+  return (
+    <Dialog
+      open={props.open}
+      onClose={props.onClose}
+      title={props.title}
+      footer={
+        <>
+          <Button variant="secondary" onClick={props.onClose}>
+            Cancel
+          </Button>
+          <Button disabled={!valid || props.busy} onClick={() => props.onSave(text.trim())}>
+            {props.submit}
+          </Button>
+        </>
+      }
+    >
+      <Field label={props.label} hint={props.hint ?? 'At least 5 characters.'}>
+        {(p) => <Textarea {...p} value={text} maxLength={props.max ?? 2000} onChange={(e) => setText(e.target.value)} rows={4} />}
+      </Field>
+    </Dialog>
+  )
+}
+
+function RateDialog({ open, initial, onClose, onSave, busy }: { open: boolean; initial: number | null; onClose: () => void; onSave: (b: object) => void; busy: boolean }) {
+  const [score, setScore] = useState(initial ?? 0)
+  const [comment, setComment] = useState('')
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="How was the support?"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={!score || busy} onClick={() => onSave({ score, comment: comment.trim() || null })}>
+            Submit rating
+          </Button>
+        </>
+      }
+    >
+      <div role="radiogroup" aria-label="Rating" className="flex gap-1">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button key={n} role="radio" aria-checked={score === n} aria-label={`${n} star${n > 1 ? 's' : ''}`} onClick={() => setScore(n)} className="p-1">
+            <Star className={cn('size-7', n <= score ? 'fill-warning text-warning' : 'text-text-subtle')} />
+          </button>
+        ))}
+      </div>
+      <Field label="Comment (optional)">
+        {(p) => <Textarea {...p} value={comment} maxLength={2000} onChange={(e) => setComment(e.target.value)} rows={3} />}
+      </Field>
+    </Dialog>
+  )
+}
+
+function LinkDialog({ open, ticket, onClose, onLinked }: { open: boolean; ticket: TicketDetail; onClose: () => void; onLinked: () => void }) {
+  const toast = useToast()
+  const [number, setNumber] = useState('')
+  const [type, setType] = useState('related_to')
+  const [busy, setBusy] = useState(false)
+  const submit = async () => {
+    setBusy(true)
+    try {
+      const found = await api.get<Page<TicketSummary>>('/tickets', { q: number.trim(), limit: 5 })
+      const target = found.items.find((x) => x.number.toUpperCase() === number.trim().toUpperCase() || x.number.endsWith(number.trim()))
+      if (!target) throw new ApiError(404, 'not_found', `No ticket ${number.trim()} found.`, null)
+      await api.post(`/tickets/${ticket.id}/related`, { target_ticket_id: target.id, link_type: type })
+      toast.success(`Linked ${target.number}.`)
+      setNumber('')
+      onLinked()
+    } catch (err) {
+      toast.error(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Link a ticket"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={!number.trim() || busy} onClick={() => void submit()}>
+            Link
+          </Button>
+        </>
+      }
+    >
+      <Field label="Ticket number" hint="For example NX-001042">
+        {(p) => <Input {...p} value={number} onChange={(e) => setNumber(e.target.value)} />}
+      </Field>
+      <Field label="Relationship">
+        {(p) => (
+          <Select {...p} value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="related_to">Related to</option>
+            <option value="duplicate_of">This is a duplicate of</option>
+            <option value="caused_by">Caused by</option>
+          </Select>
+        )}
+      </Field>
+    </Dialog>
+  )
+}

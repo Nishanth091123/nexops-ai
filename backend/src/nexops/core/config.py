@@ -26,7 +26,8 @@ class IntegrationState(StrEnum):
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        # The repo-root .env (shared with Docker Compose) first, then backend/.env overrides.
+        env_file=("../.env", ".env"),
         env_file_encoding="utf-8",
         env_ignore_empty=True,  # an empty VAR= means "not configured", not ""
         extra="ignore",
@@ -77,6 +78,9 @@ class Settings(BaseSettings):
     # Uploads
     storage_dir: str = "./var/storage"
     max_upload_mb: int = 20
+
+    # Development seed only (python -m nexops.seed --demo).
+    seed_demo_password: SecretStr | None = None
 
     @field_validator("database_url")
     @classmethod

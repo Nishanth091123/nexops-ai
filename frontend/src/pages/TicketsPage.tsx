@@ -1,0 +1,178 @@
+import { useState, type FormEvent } from 'react'
+import { useSearchParams, useNavigate } from 'react-router'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { Filter, Plus, Search, X } from 'lucide-react'
+import { api } from '../lib/api'
+import { useAuth } from '../lib/auth'
+import { STATUS_LABEL } from '../lib/format'
+import { OPEN_STATUSES } from '../lib/tickets'
+import type { Category, Page, TicketSummary } from '../lib/types'
+import { Button } from '../components/ui/Button'
+import { Card } from '../components/ui/Card'
+import { Input, Select } from '../components/ui/Field'
+import { EmptyState, ErrorState, LoadingBlock, Spinner } from '../components/ui/States'
+import { TicketTable } from '../components/tickets/TicketTable'
+
+const FILTER_KEYS = ['q', 'status', 'priority', 'category_id', 'assignee_id', 'sla', 'sort'] as const
+
+export function TicketsPage() {
+  const { can } = useAuth()
+  const staff = can('ticket.read.all')
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const urlQ = params.get('q') ?? ''
+  const [q, setQ] = useState(urlQ)
+  const [syncedQ, setSyncedQ] = useState(urlQ)
+  // Keep the search box in step with the URL (e.g. a search from the top bar) without an effect.
+  if (urlQ !== syncedQ) {
+    setSyncedQ(urlQ)
+    setQ(urlQ)
+  }
+
+  const statuses = params.getAll('status')
+  const statusValue = statuses.length === 0 ? '' : statuses.length > 1 ? 'open' : statuses[0]
+  const filters = {
+    q: params.get('q') ?? undefined,
+    status: statuses,
+    priority: params.get('priority') ?? undefined,
+    category_id: params.get('category_id') ?? undefined,
+    assignee_id: params.get('assignee_id') ?? undefined,
+    sla: params.get('sla') ?? undefined,
+    sort: params.get('sort') ?? undefined,
+  }
+  const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.get<Category[]>('/ticket-categories') })
+  const list = useInfiniteQuery({
+    queryKey: ['tickets', 'list', filters],
+    queryFn: ({ pageParam }) => api.get<Page<TicketSummary>>('/tickets', { ...filters, limit: 25, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  })
+
+  const update = (key: string, value: string | string[]) => {
+    const next = new URLSearchParams(params)
+    next.delete(key)
+    ;(Array.isArray(value) ? value : [value]).filter(Boolean).forEach((v) => next.append(key, v))
+    setParams(next, { replace: true })
+  }
+  const submitSearch = (e: FormEvent) => {
+    e.preventDefault()
+    update('q', q.trim())
+  }
+  const active = FILTER_KEYS.some((k) => params.getAll(k).length > 0)
+  const tickets = list.data?.pages.flatMap((p) => p.items) ?? []
+
+  return (
+    <div className="mx-auto max-w-[1400px] space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">{staff ? 'Tickets' : 'My tickets'}</h1>
+          <p className="text-sm text-text-muted">{staff ? 'All tickets in the workspace.' : 'Requests you have raised with IT.'}</p>
+        </div>
+        {can('ticket.create') && (
+          <Button onClick={() => void navigate('/tickets/new')}>
+            <Plus className="size-4" /> New ticket
+          </Button>
+        )}
+      </div>
+
+      <Card className="space-y-3 p-4">
+        <form onSubmit={submitSearch} role="search" className="flex gap-2">
+          <div className="relative flex-1">
+            <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-text-subtle" />
+            <Input aria-label="Filter this list by text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, description or NX-number" className="pl-9" />
+          </div>
+          <Button type="submit" variant="secondary">
+            Search
+          </Button>
+        </form>
+        <div className="flex flex-wrap items-center gap-2">
+          <Filter aria-hidden className="size-4 text-text-muted" />
+          <Select aria-label="Status" className="w-auto" value={statusValue} onChange={(e) => update('status', e.target.value === 'open' ? OPEN_STATUSES : e.target.value)}>
+            <option value="">Any status</option>
+            <option value="open">All open</option>
+            {Object.entries(STATUS_LABEL).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </Select>
+          <Select aria-label="Priority" className="w-auto" value={filters.priority ?? ''} onChange={(e) => update('priority', e.target.value)}>
+            <option value="">Any priority</option>
+            {['P1', 'P2', 'P3', 'P4'].map((p) => (
+              <option key={p}>{p}</option>
+            ))}
+          </Select>
+          <Select aria-label="Category" className="w-auto" value={filters.category_id ?? ''} onChange={(e) => update('category_id', e.target.value)}>
+            <option value="">Any category</option>
+            {categories.data?.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+          {staff && (
+            <>
+              <Select aria-label="Assignee" className="w-auto" value={filters.assignee_id ?? ''} onChange={(e) => update('assignee_id', e.target.value)}>
+                <option value="">Anyone</option>
+                <option value="me">Assigned to me</option>
+                <option value="none">Unassigned</option>
+              </Select>
+              <Select aria-label="SLA" className="w-auto" value={filters.sla ?? ''} onChange={(e) => update('sla', e.target.value)}>
+                <option value="">Any SLA state</option>
+                <option value="ok">Within SLA</option>
+                <option value="at_risk">At risk</option>
+                <option value="breached">Breached</option>
+              </Select>
+            </>
+          )}
+          <Select aria-label="Sort" className="w-auto" value={filters.sort ?? '-created_at'} onChange={(e) => update('sort', e.target.value === '-created_at' ? '' : e.target.value)}>
+            <option value="-created_at">Newest first</option>
+            <option value="created_at">Oldest first</option>
+            <option value="priority">Priority</option>
+            <option value="resolution_due_at">Due soonest</option>
+          </Select>
+          {active && (
+            <Button variant="ghost" size="sm" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
+              <X className="size-4" /> Clear filters
+            </Button>
+          )}
+        </div>
+      </Card>
+
+      <Card className="p-4">
+        {list.isLoading ? (
+          <LoadingBlock rows={8} />
+        ) : list.isError ? (
+          <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+        ) : tickets.length === 0 ? (
+          <EmptyState
+            title={active ? 'No tickets match these filters' : 'No tickets yet'}
+            action={
+              active ? (
+                <Button variant="secondary" size="sm" onClick={() => setParams(new URLSearchParams())}>
+                  Clear filters
+                </Button>
+              ) : can('ticket.create') ? (
+                <Button size="sm" onClick={() => void navigate('/tickets/new')}>
+                  Create your first ticket
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <>
+            <TicketTable tickets={tickets} />
+            <div className="mt-4 flex items-center justify-center gap-3 text-sm text-text-muted">
+              <span>{tickets.length} shown</span>
+              {list.hasNextPage && (
+                <Button variant="secondary" size="sm" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
+                  {list.isFetchingNextPage ? <Spinner className="size-4" /> : 'Load more'}
+                </Button>
+              )}
+            </div>
+          </>
+        )}
+      </Card>
+    </div>
+  )
+}

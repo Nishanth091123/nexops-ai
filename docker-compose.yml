@@ -39,10 +39,25 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://nexops:nexops@postgres:5432/nexops
       REDIS_URL: redis://redis:6379/0
+      # nginx (web) is the only way in, so its X-Forwarded-For is trusted for rate limits and audit IPs.
+      TRUST_PROXY_HEADERS: "true"
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
+
+  # Optional demo data: SEED_DEMO_PASSWORD=... docker compose --profile demo run --rm seed
+  seed:
+    build: ./backend
+    profiles: [demo]
+    command: ["python", "-m", "nexops.seed", "--demo"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://nexops:nexops@postgres:5432/nexops
+      REDIS_URL: redis://redis:6379/0
+      SEED_DEMO_PASSWORD: ${SEED_DEMO_PASSWORD:-}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
 
   web:
     build: ./frontend

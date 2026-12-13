@@ -1,4 +1,4 @@
-.PHONY: help up down api web migrate test lint typecheck check seed-csv
+.PHONY: help up down api web migrate seed test lint typecheck check seed-csv
 
 help:  ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -11,6 +11,9 @@ down:  ## Stop the local stack
 
 migrate:  ## Apply database migrations
 	cd backend && uv run alembic upgrade head
+
+seed:  ## Reference data + synthetic demo users/tickets (set SEED_DEMO_PASSWORD first)
+	cd backend && uv run python -m nexops.seed --demo
 
 api:  ## Run the API with reload on :8000
 	cd backend && uv run uvicorn nexops.main:app --reload --port 8000
