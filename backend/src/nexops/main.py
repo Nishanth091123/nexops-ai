@@ -16,11 +16,13 @@ from nexops.core.errors import install_error_handlers
 from nexops.modules.admin.api import routes as admin_routes
 from nexops.modules.analytics.api import routes as analytics_routes
 from nexops.modules.audit.api import routes as audit_routes
+from nexops.modules.automation.api import routes as automation_routes
 from nexops.modules.copilot.api import routes as copilot_routes
 from nexops.modules.identity.api import admin_routes as identity_admin_routes
 from nexops.modules.identity.api import auth_routes
 from nexops.modules.knowledge.api import routes as kb_routes
 from nexops.modules.notifications.api import routes as notification_routes
+from nexops.modules.predictions.api import routes as prediction_routes
 from nexops.modules.tickets.api import intelligence_routes
 from nexops.modules.tickets.api import routes as ticket_routes
 
@@ -55,7 +57,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title=settings.app_name,
-        version="0.4.0",
+        version="0.5.0",
         docs_url=f"{API_PREFIX}/docs",
         openapi_url=f"{API_PREFIX}/openapi.json",
         redoc_url=None,
@@ -116,6 +118,8 @@ def create_app() -> FastAPI:
         intelligence_routes.router,
         kb_routes.router,
         copilot_routes.router,
+        prediction_routes.router,
+        automation_routes.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
     return app

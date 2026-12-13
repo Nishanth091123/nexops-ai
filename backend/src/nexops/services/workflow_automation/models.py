@@ -65,11 +65,14 @@ class ApprovalRequest(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
         CheckConstraint(
             "approver_id IS NULL OR approver_id <> requested_by_id", name="no_self_approval"
         ),
+        # A decision always records who made it and when. The only exception is a read-only
+        # workflow (no change to any system), which is approved automatically and says so.
         CheckConstraint(
             "(status IN ('approved','rejected')) = "
-            "(approver_id IS NOT NULL AND decided_at IS NOT NULL)",
+            "(decided_at IS NOT NULL AND (approver_id IS NOT NULL OR auto_approved))",
             name="decision_recorded",
         ),
+        CheckConstraint("NOT auto_approved OR status = 'approved'", name="auto_only_approved"),
         Index("ix_approval_requests_tenant_status", "tenant_id", "status"),
     )
 
@@ -93,6 +96,12 @@ class ApprovalRequest(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     )
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decision_comment: Mapped[str | None] = mapped_column(Text)
+    auto_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    copilot_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ai_messages.id", ondelete="SET NULL")
+    )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
 
@@ -147,3 +156,41 @@ class Integration(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     secret_refs: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False, default=dict)
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
+
+
+# ---------------------------------------------------------------- simulated IT environment
+# State of the labelled simulated environment (ADR 0003). Workflows change these rows, never a
+# real directory, server or printer. Every execution against them has is_simulated = true.
+
+
+class SimAccount(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+    __tablename__ = "sim_accounts"
+    __table_args__ = (UniqueConstraint("tenant_id", "email"),)
+
+    email: Mapped[str] = mapped_column(String(254), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    disabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    failed_sign_ins: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    groups: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    password_reset_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SimHost(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+    __tablename__ = "sim_hosts"
+    __table_args__ = (UniqueConstraint("tenant_id", "name"),)
+
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    online: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # {"service name": "running" | "stopped"}
+    services: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False, default=dict)
+
+
+class SimPrinter(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+    __tablename__ = "sim_printers"
+    __table_args__ = (UniqueConstraint("tenant_id", "name"),)
+
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    location: Mapped[str] = mapped_column(String(120), nullable=False)
+    queued_jobs: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ready")

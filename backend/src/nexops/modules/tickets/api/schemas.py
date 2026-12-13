@@ -80,6 +80,21 @@ class AttachmentOut(BaseModel):
     created_at: datetime
 
 
+class SlaFeatureOut(BaseModel):
+    feature: str  # readable, e.g. "Priority = P1" or "Time used = 80%"
+    contribution: float  # log-odds contribution; positive pushes towards a breach
+
+
+class SlaRiskOut(BaseModel):
+    """SLA-breach prediction from the trained model, with the features that drove it."""
+
+    score: float
+    label: Literal["at_risk", "ok"]
+    top_features: list[SlaFeatureOut]
+    model_version: str
+    scored_at: datetime
+
+
 class TicketDetail(TicketSummary):
     description: str
     source: str
@@ -95,6 +110,7 @@ class TicketDetail(TicketSummary):
     escalation_level: int
     rating: int | None
     department: CategoryRef | None = None
+    sla_risk: SlaRiskOut | None = None
     comments: list[CommentOut]
     attachments: list[AttachmentOut]
 

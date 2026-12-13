@@ -491,6 +491,10 @@ def run(
             result.created_users = seed_demo_users(db, tenant, password)
             result.created_tickets = seed_synthetic_tickets(db, tenant, days, per_day, seed)
             result.created_articles = seed_kb(db, tenant)
+        # Automation catalogue rows and the labelled simulated environment (idempotent).
+        from nexops.services.workflow_automation.service import sync_workflows
+
+        sync_workflows(db, tenant.id)
         db.commit()
     return result
 

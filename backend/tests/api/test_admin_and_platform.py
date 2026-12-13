@@ -220,7 +220,8 @@ def test_integrations_report_not_configured_without_keys(login: Callable[..., Se
     # Embeddings are optional: off means keyword-only search, with setup steps shown.
     assert states["embeddings"]["status"] == "not_configured"
     assert "EMBEDDINGS_ENABLED" in states["embeddings"]["detail"]
-    assert states["simulated_env"]["status"] == "disabled"  # automation arrives on Day 5
+    assert states["simulated_env"]["status"] == "configured"
+    assert "simulated" in states["simulated_env"]["detail"].lower()
     tested = admin.post("/admin/integrations/gemini/test").json()
     assert tested["status"] == "not_configured" and tested["last_checked_at"]
     assert_error(admin.post("/admin/integrations/unknown/test"), 404)

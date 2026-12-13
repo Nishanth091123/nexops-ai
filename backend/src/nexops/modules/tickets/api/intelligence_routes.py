@@ -113,16 +113,23 @@ def suggestion_out(db: DbSession, s: AiSuggestion) -> SuggestionOut:
 class AiStatus(BaseModel):
     llm_configured: bool
     search_mode: Literal["hybrid", "keyword_only"]
+    # A trained ticket classifier is in production: triage works without an LLM.
+    ml_classifier: bool
+    # A trained SLA-breach model is in production: tickets carry a risk score.
+    sla_model: bool
 
 
 @router.get("/ai/status", operation_id="getAiStatus")
-def ai_status(p: CurrentPrincipal, settings: AppSettings) -> AiStatus:
+def ai_status(p: CurrentPrincipal, db: DbSession, settings: AppSettings) -> AiStatus:
     """What the UI may offer. Names no provider, model or key: that is admin-only detail."""
     from nexops.ai_platform.embeddings import embedder_status
+    from nexops.ml.registry import CLASSIFIER_MODEL, SLA_MODEL, production
 
     return AiStatus(
         llm_configured=get_gateway(settings).configured,
         search_mode="hybrid" if embedder_status(settings)[0] == "configured" else "keyword_only",
+        ml_classifier=production(db, CLASSIFIER_MODEL) is not None,
+        sla_model=production(db, SLA_MODEL) is not None,
     )
 
 

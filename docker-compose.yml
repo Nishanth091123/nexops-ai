@@ -1,5 +1,4 @@
 # Local stack. Copy .env.example to .env first. Secrets never go in this file.
-# The Celery worker, MLflow and Langfuse are added on the days their features are built.
 name: nexops-ai
 
 services:
@@ -42,13 +41,14 @@ services:
       # nginx (web) is the only way in, so its X-Forwarded-For is trusted for rate limits and audit IPs.
       TRUST_PROXY_HEADERS: "true"
     ports: ["127.0.0.1:8000:8000"]
-    # Shared with the worker, which reads uploaded KB documents.
-    volumes: [uploads:/app/var/storage]
+    # uploads: shared with the worker, which reads uploaded KB documents.
+    # models: trained model artifacts written by the "train" job (checksum-verified on load).
+    volumes: [uploads:/app/var/storage, models:/app/var/models]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
 
-  # Background jobs: document ingestion and AI triage of new tickets.
+  # Background jobs: document ingestion, AI triage, SLA risk scoring, automation runs.
   worker:
     build: ./backend
     command: ["celery", "-A", "nexops.worker.celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
@@ -57,11 +57,38 @@ services:
       DATABASE_URL: postgresql+psycopg://nexops:nexops@postgres:5432/nexops
       REDIS_URL: redis://redis:6379/0
       JOBS_EAGER: "false"
-    volumes: [uploads:/app/var/storage]
+    volumes: [uploads:/app/var/storage, models:/app/var/models]
     healthcheck: { disable: true }
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
+
+  # Periodic jobs: SLA risk re-scoring every 5 minutes, approval expiry every 10 minutes.
+  beat:
+    build: ./backend
+    command: ["celery", "-A", "nexops.worker.celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://nexops:nexops@postgres:5432/nexops
+      REDIS_URL: redis://redis:6379/0
+    healthcheck: { disable: true }
+    depends_on:
+      redis: { condition: service_healthy }
+
+  # Train the ML models on the synthetic tickets in the database:
+  #   docker compose --profile ml run --rm train
+  train:
+    build: ./backend
+    profiles: [ml]
+    command: ["python", "-m", "nexops.ml.train"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://nexops:nexops@postgres:5432/nexops
+      MODEL_DIR: /app/var/models
+      MLFLOW_TRACKING_URI: sqlite:////app/var/models/mlflow.db
+    volumes: [models:/app/var/models]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
 
   # Optional demo data: SEED_DEMO_PASSWORD=... docker compose --profile demo run --rm seed
   seed:
@@ -84,3 +111,4 @@ services:
 volumes:
   pgdata:
   uploads:
+  models:

@@ -91,6 +91,16 @@ class Settings(BaseSettings):
     smtp_from: str = "NexOps AI <no-reply@nexops.local>"
     dev_mailbox_dir: str = "./var/dev-mailbox"
 
+    # ML models (python -m nexops.ml.train). Artifacts are joblib files checked by SHA-256.
+    model_dir: str = "./var/models"
+    mlflow_tracking_uri: str = "sqlite:///var/mlflow.db"
+    # Breach probability at which a ticket is flagged "at risk" (0.3: ~55% precision, ~65% recall
+    # on the synthetic test split; see ml/evaluation/report.md).
+    sla_risk_threshold: float = 0.3
+
+    # Simulated IT environment for approval-gated automation (ADR 0003).
+    approval_ttl_hours: int = 24
+
     # Uploads
     storage_dir: str = "./var/storage"
     max_upload_mb: int = 20

@@ -74,7 +74,10 @@ def status_of(key: str, settings: Settings) -> dict[str, Any]:
         return _row(key, status, detail)
     if key == "simulated_env":
         return _row(
-            key, "disabled", "Approval-gated automation is built in the automation stage (Day 5)."
+            key,
+            "configured",
+            "Built-in simulated directory, hosts and printers (synthetic). Approved workflows "
+            "run here and every run is labelled Simulated. No real system is connected.",
         )
     raise KeyError(key)
 

@@ -87,7 +87,10 @@ def list_tickets(
         cursor=cursor,
         limit=limit,
     )
-    return TicketPage(items=serializers.summaries(db, rows), next_cursor=next_cursor)
+    return TicketPage(
+        items=serializers.summaries(db, rows, include_predictions=p.can("ticket.read.all")),
+        next_cursor=next_cursor,
+    )
 
 
 @router.post(

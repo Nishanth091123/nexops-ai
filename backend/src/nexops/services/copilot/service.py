@@ -134,6 +134,7 @@ def answer_stream(p: Principal, conversation_id: uuid.UUID, question: str) -> It
         if not usable:
             msg = _save(db, conv, NO_SOURCES_ANSWER, [], "not_applicable", None)
             yield sse("token", {"text": NO_SOURCES_ANSWER})
+            yield from _proposal(db, p, question, msg)
             yield sse("done", {"message": message_dict(db, msg), "search_mode": mode})
             return
         yield sse("step", {"label": f"Found {len(usable)} relevant passage(s); writing the answer"})
@@ -167,7 +168,25 @@ def answer_stream(p: Principal, conversation_id: uuid.UUID, question: str) -> It
         msg = _save(db, conv, renumber_citations(text, cited), chunk_ids, verification, pv)
         for c in citations_for(db, chunk_ids):
             yield sse("citation", c)
+        yield from _proposal(db, p, question, msg)
         yield sse("done", {"message": message_dict(db, msg), "search_mode": mode})
+
+
+def _proposal(db: Session, p: Principal, question: str, msg: AiMessage) -> Iterator[str]:
+    """Emit an ``action_proposal`` event when a catalogue workflow fits (never runs it)."""
+    from nexops.services.copilot.actions import ACTION_HINT, propose
+
+    if not (p.can("automation.request") and ACTION_HINT.search(question)):
+        return
+    yield sse("step", {"label": "Checking whether an approved automation could help"})
+    try:
+        proposal = propose(db, p, question)
+    except Exception:  # a proposal is optional; it must never break the answer
+        log.exception("action_proposal_crashed")
+        db.rollback()
+        return
+    if proposal:
+        yield sse("action_proposal", {**proposal, "message_id": str(msg.id)})
 
 
 def _save(

@@ -119,7 +119,41 @@ SUMMARY = Prompt(
     params={"temperature": 0.1, "max_output_tokens": 2048},
 )
 
-ALL_PROMPTS = (CLASSIFY, ANSWER, SOLUTION, SUMMARY)
+PROPOSE_ACTION = Prompt(
+    name="copilot_action_proposal",
+    version=1,
+    system=(
+        "You help an IT engineer by checking whether ONE of the listed automation workflows "
+        "would directly fix what the user asks about. Propose a workflow only when the message "
+        "clearly asks for it or describes exactly the problem it fixes, and the target "
+        "(account, host and service, or printer) is named or obvious. Use only target names "
+        'from the lists; never invent one. Otherwise answer workflow_key "none". You only '
+        "propose: a person must submit the request and another person must approve it. " + DATA_RULE
+    ),
+    template=(
+        "Workflows (key: what it does):\n{workflows}\n\n"
+        "Simulated environment\nAccounts (id = name): {accounts}\nHosts and services: {hosts}\n"
+        "Printers: {printers}\nAllowed groups: {groups}\n\n"
+        "Current user: {me}\n\n<user_message>\n{question}\n</user_message>"
+    ),
+    output_schema={
+        "type": "object",
+        "properties": {
+            "workflow_key": {"type": "string"},
+            "account": {"type": "string", "nullable": True},
+            "group": {"type": "string", "nullable": True},
+            "host": {"type": "string", "nullable": True},
+            "service": {"type": "string", "nullable": True},
+            "printer": {"type": "string", "nullable": True},
+            "reason": {"type": "string", "nullable": True},
+            "justification": {"type": "string"},
+        },
+        "required": ["workflow_key", "justification"],
+    },
+    params={"temperature": 0.0, "max_output_tokens": 512},
+)
+
+ALL_PROMPTS = (CLASSIFY, ANSWER, SOLUTION, SUMMARY, PROPOSE_ACTION)
 
 
 def prompt_version_id(db: Session, prompt: Prompt) -> uuid.UUID:

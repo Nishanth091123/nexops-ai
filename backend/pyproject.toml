@@ -23,11 +23,17 @@ dependencies = [
     "celery[redis]>=5.4",
     "pypdf>=5.1",
     "python-docx>=1.1",
+    "scikit-learn>=1.6",
+    "xgboost-cpu>=3.0",
+    "joblib>=1.4",
 ]
 
 [project.optional-dependencies]
 embeddings = [
     "sentence-transformers>=3.3",
+]
+ml = [
+    "mlflow-skinny>=3.0",
 ]
 
 [dependency-groups]
@@ -74,7 +80,7 @@ markers = [
 ]
 
 [[tool.mypy.overrides]]
-module = ["celery", "celery.*", "sentence_transformers"]
+module = ["celery", "celery.*", "sentence_transformers", "joblib", "sklearn", "sklearn.*", "mlflow", "mlflow.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

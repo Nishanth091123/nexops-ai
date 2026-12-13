@@ -726,8 +726,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [llm_configured, search_mode]
+                required: [llm_configured, search_mode, ml_classifier, sla_model]
                 properties:
+                  ml_classifier: { type: boolean, description: "A trained ticket classifier is in production (triage works without an LLM)" }
+                  sla_model: { type: boolean, description: "A trained SLA-breach model is in production" }
                   llm_configured: { type: boolean }
                   search_mode: { type: string, enum: [hybrid, keyword_only] }
   /ai/tickets/classify:
@@ -1067,7 +1069,12 @@ paths:
                 content: { type: string, minLength: 1, maxLength: 4000 }
       responses:
         "200":
-          description: SSE stream
+          description: >-
+            SSE stream. Events: step {label}, token {text}, citation {chunk_id, article_id,
+            title, page, snippet}, action_proposal {workflow_key, workflow_name, risk_level,
+            requires_approval, params, justification, simulated, message_id} (only for users
+            with automation.request; validated against the catalogue; never executed, the user
+            must submit it via requestAutomation), done {message, search_mode}, error {code, message}.
           content:
             text/event-stream:
               schema: { type: string }
@@ -1150,6 +1157,7 @@ paths:
       x-permission: automation.request
       parameters:
         - { name: status, in: query, schema: { type: string, enum: [pending, approved, rejected, expired, cancelled] } }
+        - { name: mine, in: query, schema: { type: boolean, default: false } }
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -1176,7 +1184,13 @@ paths:
                 ticket_id: { type: [string, "null"], format: uuid }
                 params: { type: object }
                 justification: { type: string, minLength: 5, maxLength: 2000 }
+                copilot_message_id: { type: [string, "null"], format: uuid, description: "Set when the request came from a Copilot action proposal the user clicked" }
       responses:
+        "200":
+          description: Same Idempotency-Key as an earlier request; that request is returned
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovalRequest" }
         "201":
           description: Request created (pending approval) or executed if read-only
           content:
@@ -1185,6 +1199,63 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationError" }
+  /automation/requests/{request_id}:
+    get:
+      tags: [Automation]
+      operationId: getApprovalRequest
+      x-permission: automation.request
+      parameters: [{ $ref: "#/components/parameters/RequestId" }]
+      responses:
+        "200":
+          description: The request with its latest execution
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovalRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /automation/requests/{request_id}/cancel:
+    post:
+      tags: [Automation]
+      operationId: cancelRequest
+      x-permission: automation.request
+      summary: The requester withdraws their own pending request.
+      parameters: [{ $ref: "#/components/parameters/RequestId" }]
+      responses:
+        "200":
+          description: Cancelled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovalRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /automation/environment:
+    get:
+      tags: [Automation]
+      operationId: getSimulatedEnvironment
+      x-permission: automation.request
+      summary: State of the labelled simulated directory, hosts and printers that workflows act on.
+      responses:
+        "200":
+          description: Simulated environment (all synthetic)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SimulatedEnvironment" }
+  /automation/environment/reset:
+    post:
+      tags: [Automation]
+      operationId: resetSimulatedEnvironment
+      x-permission: automation.configure
+      summary: Restore the simulated environment to its starting state (audited).
+      responses:
+        "200":
+          description: Counts of recreated simulated objects
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accounts: { type: integer }
+                  hosts: { type: integer }
+                  printers: { type: integer }
   /automation/requests/{request_id}/approve:
     post:
       tags: [Automation]
@@ -1281,7 +1352,7 @@ paths:
       x-permission: analytics.view
       summary: Open tickets ranked by predicted SLA-breach probability, with top contributing features.
       parameters:
-        - { name: min_score, in: query, schema: { type: number, minimum: 0, maximum: 1, default: 0.5 } }
+        - { name: min_score, in: query, schema: { type: number, minimum: 0, maximum: 1, default: 0 } }
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
@@ -1289,6 +1360,23 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SlaRiskList" }
+  /predictions/sla-risk/rescore:
+    post:
+      tags: [Predictions]
+      operationId: rescoreSlaRisk
+      x-permission: ai.configure
+      summary: Score open tickets now instead of waiting for the 5-minute schedule.
+      responses:
+        "200":
+          description: Number of tickets scored
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [model_state, scored]
+                properties:
+                  model_state: { type: string, enum: [ready, not_trained] }
+                  scored: { type: integer }
   /predictions/models:
     get:
       tags: [Predictions]
@@ -1861,6 +1949,9 @@ components:
             resolution_notes: { type: [string, "null"] }
             escalation_level: { type: integer }
             rating: { type: [integer, "null"], minimum: 1, maximum: 5 }
+            sla_risk:
+              description: SLA-breach prediction (IT staff only; null when not scored)
+              oneOf: [{ $ref: "#/components/schemas/SlaRisk" }, { type: "null" }]
             comments: { type: array, items: { $ref: "#/components/schemas/Comment" } }
             attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }
     TicketPage:
@@ -2085,6 +2176,7 @@ components:
         risk_level: { type: string, enum: [read_only, low, medium, high] }
         params_schema: { type: object }
         requires_approval: { type: boolean }
+        approver_permission: { type: string, enum: [automation.approve, automation.configure], description: "High-risk workflows need automation.configure" }
         enabled: { type: boolean }
         integration: { $ref: "#/components/schemas/IntegrationStatus" }
     ApprovalRequest:
@@ -2094,6 +2186,7 @@ components:
         id: { type: string, format: uuid }
         workflow: { type: object, required: [key, name, risk_level], properties: { key: { type: string }, name: { type: string }, risk_level: { type: string } } }
         ticket_id: { type: [string, "null"], format: uuid }
+        ticket: { oneOf: [{ type: object, properties: { id: { type: string, format: uuid }, number: { type: string }, title: { type: string } } }, { type: "null" }] }
         params: { type: object }
         justification: { type: string }
         status: { type: string, enum: [pending, approved, rejected, expired, cancelled] }
@@ -2102,9 +2195,12 @@ components:
         approver: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
         decided_at: { type: [string, "null"], format: date-time }
         decision_comment: { type: [string, "null"] }
-        execution: { oneOf: [{ $ref: "#/components/schemas/Execution" }, { type: "null" }] }
+        auto_approved: { type: boolean, description: "Read-only workflow, approved automatically" }
+        execution: { oneOf: [{ $ref: "#/components/schemas/Execution" }, { type: "null" }], description: Latest attempt }
         created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
+        can_decide: { type: boolean, description: "The caller may approve or reject (server re-checks)" }
+        can_cancel: { type: boolean }
     ApprovalPage:
       type: object
       required: [items, next_cursor]
@@ -2124,6 +2220,9 @@ components:
         finished_at: { type: [string, "null"], format: date-time }
         result: { type: [object, "null"] }
         error_message: { type: [string, "null"] }
+        workflow: { type: object, properties: { key: { type: string }, name: { type: string }, risk_level: { type: string } } }
+        can_retry: { type: boolean }
+        created_at: { type: string, format: date-time }
         steps:
           type: array
           items:
@@ -2134,12 +2233,49 @@ components:
               name: { type: string }
               status: { type: string, enum: [pending, running, succeeded, failed, skipped] }
               output: { type: [string, "null"] }
+              started_at: { type: [string, "null"], format: date-time }
+              finished_at: { type: [string, "null"], format: date-time }
     ExecutionPage:
       type: object
       required: [items, next_cursor]
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/Execution" } }
         next_cursor: { type: [string, "null"] }
+    SimulatedEnvironment:
+      type: object
+      required: [simulated, accounts, hosts, printers, allowed_groups]
+      properties:
+        simulated: { type: boolean, const: true }
+        accounts:
+          type: array
+          items:
+            type: object
+            properties:
+              email: { type: string }
+              display_name: { type: string }
+              locked: { type: boolean }
+              disabled: { type: boolean }
+              failed_sign_ins: { type: integer }
+              groups: { type: array, items: { type: string } }
+              password_reset_at: { type: [string, "null"], format: date-time }
+        hosts:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              online: { type: boolean }
+              services: { type: object, additionalProperties: { type: string } }
+        printers:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              location: { type: string }
+              queued_jobs: { type: integer }
+              status: { type: string }
+        allowed_groups: { type: array, items: { type: string } }
 
     # Predictions
     ModelVersion:
@@ -2151,23 +2287,42 @@ components:
         stage: { type: string, enum: [candidate, production, archived] }
         metrics: { type: object, description: Measured on a held-out time-based split }
         baseline_metrics: { type: object }
-        training_data: { type: string, examples: ["synthetic v1, 180 days, 6,666 tickets"] }
+        training_data: { type: string, examples: ["synthetic v1, 180 days, 5,741 tickets (seed 42)"] }
         trained_at: { type: string, format: date-time }
+        tracked_in_mlflow: { type: boolean }
     SlaRiskList:
       type: object
       required: [model_state, items]
       properties:
         model_state: { type: string, enum: [ready, not_trained] }
         model: { oneOf: [{ $ref: "#/components/schemas/ModelVersion" }, { type: "null" }] }
+        threshold: { type: [number, "null"], description: "Scores at or above this are labelled at_risk" }
         items:
           type: array
           items:
             type: object
-            required: [ticket, score, top_features]
+            required: [ticket, score, label, top_features, scored_at]
             properties:
               ticket: { $ref: "#/components/schemas/TicketSummary" }
               score: { type: number, minimum: 0, maximum: 1 }
-              top_features: { type: array, items: { type: object, properties: { feature: { type: string }, contribution: { type: number } } } }
+              label: { type: string, enum: [at_risk, ok] }
+              top_features: { type: array, items: { $ref: "#/components/schemas/SlaFeature" } }
+              scored_at: { type: string, format: date-time }
+    SlaFeature:
+      type: object
+      required: [feature, contribution]
+      properties:
+        feature: { type: string, examples: ["Priority = P1", "Time used: 80%"] }
+        contribution: { type: number, description: "Log-odds contribution (XGBoost SHAP); positive pushes towards a breach" }
+    SlaRisk:
+      type: object
+      required: [score, label, top_features, model_version, scored_at]
+      properties:
+        score: { type: number, minimum: 0, maximum: 1 }
+        label: { type: string, enum: [at_risk, ok] }
+        top_features: { type: array, items: { $ref: "#/components/schemas/SlaFeature" } }
+        model_version: { type: string, examples: ["sla_breach v2"] }
+        scored_at: { type: string, format: date-time }
 
     # Dashboard
     Kpi:

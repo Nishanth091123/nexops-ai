@@ -23,6 +23,11 @@ def make_celery() -> Celery:
         task_ignore_result=True,
         broker_connection_retry_on_startup=True,
         task_default_queue="nexops",
+        # Periodic jobs, run by `celery ... beat` (docker compose "beat" service, `make beat`).
+        beat_schedule={
+            "score-sla-risk": {"task": "ml.score_sla", "schedule": 300.0},
+            "expire-approvals": {"task": "automation.expire_approvals", "schedule": 600.0},
+        },
     )
     return app
 

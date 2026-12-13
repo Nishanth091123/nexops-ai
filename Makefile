@@ -1,4 +1,4 @@
-.PHONY: help up down api web migrate seed test lint typecheck check seed-csv
+.PHONY: help up down api web worker beat train migrate seed test lint typecheck check seed-csv
 
 help:  ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -18,8 +18,14 @@ seed:  ## Reference data + synthetic demo users/tickets/KB articles (set SEED_DE
 api:  ## Run the API with reload on :8000
 	cd backend && uv run uvicorn nexops.main:app --reload --port 8000
 
-worker:  ## Run the Celery worker (document ingestion, AI triage)
+worker:  ## Run the Celery worker (ingestion, AI triage, SLA scoring, automation)
 	cd backend && uv run celery -A nexops.worker.celery_app worker --loglevel=INFO --concurrency=2
+
+beat:  ## Run the Celery beat scheduler (SLA risk every 5 min, approval expiry every 10 min)
+	cd backend && uv run celery -A nexops.worker.celery_app beat --loglevel=INFO --schedule=var/celerybeat-schedule
+
+train:  ## Train the classifier + SLA model on the synthetic tickets; writes ml/evaluation/report.md
+	cd backend && uv run --extra ml python -m nexops.ml.train --report ../ml/evaluation/report.md
 
 web:  ## Run the frontend dev server on :5173
 	cd frontend && npm run dev

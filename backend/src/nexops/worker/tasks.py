@@ -31,3 +31,32 @@ def classify_ticket(ticket_id: str) -> None:
             suggest_for_new_ticket(db, uuid.UUID(ticket_id))
         except Exception:  # AI being down must not affect the ticket itself
             log.exception("auto_classification_failed", ticket_id=ticket_id)
+
+
+@celery_app.task(name="ml.score_sla", max_retries=0)
+def score_sla() -> int:
+    """Refresh SLA-breach risk scores for open tickets (no-op until a model is trained)."""
+    from nexops.ml.predict import score_open_tickets
+
+    with get_sessionmaker()() as db:
+        scored = score_open_tickets(db)
+        db.commit()
+        return scored
+
+
+@celery_app.task(name="automation.execute", max_retries=0)
+def execute_automation(execution_id: str) -> None:
+    """Run an approved workflow execution against the simulated IT environment."""
+    from nexops.services.workflow_automation.service import run_execution
+
+    with get_sessionmaker()() as db:
+        run_execution(db, uuid.UUID(execution_id))
+
+
+@celery_app.task(name="automation.expire_approvals", max_retries=0)
+def expire_approvals() -> int:
+    """Mark pending approval requests past their expiry time as expired."""
+    from nexops.services.workflow_automation.service import expire_pending
+
+    with get_sessionmaker()() as db:
+        return expire_pending(db)

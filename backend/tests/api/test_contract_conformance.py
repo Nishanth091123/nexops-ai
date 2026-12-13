@@ -12,8 +12,8 @@ SPEC = yaml.safe_load(
     (Path(__file__).resolve().parents[3] / "docs" / "api" / "openapi.yaml").read_text()
 )
 METHODS = {"get", "post", "put", "patch", "delete"}
-# Built in a later stage (ML + automation, Day 5); everything else must exist now.
-LATER_TAGS = {"Automation", "Predictions"}
+# Every tag is built by Day 5; nothing in the contract may be missing.
+LATER_TAGS: set[str] = set()
 LATER_OPS: set[str] = set()
 
 

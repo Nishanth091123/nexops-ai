@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from nexops.ai_platform.gateway import get_gateway
 from nexops.ai_platform.models import AiSuggestion
 from nexops.ai_platform.prompts import CLASSIFY, SOLUTION, prompt_version_id
-from nexops.core.errors import AppError, Conflict, NotFound
+from nexops.core.errors import AiNotConfigured, AppError, Conflict, NotFound
 from nexops.modules.audit.application import service as audit
 from nexops.modules.identity.application.principal import Principal
 from nexops.modules.tickets.api.schemas import TicketUpdate
@@ -89,8 +89,48 @@ class Classification:
     reasons: list[str]
     sources: dict[str, Any]
     duplicates: list[tuple[Ticket, float]]
-    prompt_version_id: uuid.UUID
+    prompt_version_id: uuid.UUID | None
     model: str
+    source: str = "llm"  # llm | ml | combined
+    model_version_id: uuid.UUID | None = None
+
+
+def triage_available(db: Session) -> bool:
+    """Triage works with the LLM, the trained classifier, or both."""
+    from nexops.ml.registry import CLASSIFIER_MODEL, production
+
+    return get_gateway().configured or production(db, CLASSIFIER_MODEL) is not None
+
+
+def _by_names(
+    rows: list[TicketCategory], category: str | None, subcategory: str | None
+) -> tuple[TicketCategory | None, TicketCategory | None]:
+    by_name = {c.name.lower(): c for c in rows if c.parent_id is None}
+    cat = by_name.get(str(category or "").strip().lower())
+    sub = None
+    if cat is not None and subcategory:
+        sub = next(
+            (
+                c
+                for c in rows
+                if c.parent_id == cat.id and c.name.lower() == str(subcategory).strip().lower()
+            ),
+            None,
+        )
+    return cat, sub
+
+
+def _fields(
+    cat: TicketCategory | None, sub: TicketCategory | None, priority: Any, severity: Any
+) -> dict[str, Any]:
+    group = (sub.default_group_id if sub else None) or (cat.default_group_id if cat else None)
+    return {
+        "category_id": str(cat.id) if cat else None,
+        "subcategory_id": str(sub.id) if sub else None,
+        "priority": priority if priority in PRIORITIES else None,
+        "severity": severity if severity in SEVERITIES else None,
+        "assignment_group_id": str(group) if group else None,
+    }
 
 
 def classify(
@@ -102,7 +142,46 @@ def classify(
     *,
     exclude_ticket: uuid.UUID | None = None,
 ) -> Classification:
+    """Suggest triage fields from the LLM and/or the trained text classifier.
+
+    Both run when available and their answers are kept side by side (``sources``) so a person
+    can see when they disagree. Without either, ``AiNotConfigured`` is raised.
+    """
+    from nexops.ml.predict import classify_text
+    from nexops.ml.registry import CLASSIFIER_MODEL, production
+
     rows = _category_rows(db, tenant_id)
+    ml = classify_text(db, title, description)
+    ml_version = production(db, CLASSIFIER_MODEL) if ml else None
+    duplicates = similar_tickets(db, tenant_id, f"{title} {description}", exclude=exclude_ticket)
+    if not get_gateway().configured:
+        if ml is None:
+            raise AiNotConfigured(
+                "AI triage is not configured: set GEMINI_API_KEY (or a fallback LLM), or train "
+                "the classifier with `python -m nexops.ml.train`."
+            )
+        cat, sub = _by_names(rows, ml["category"], ml["subcategory"])
+        # A low-confidence priority is left empty rather than guessed.
+        priority = ml["priority"] if ml["priority_confidence"] >= 0.5 else None
+        reasons = [
+            f"Text classifier (trained on synthetic tickets): {ml['category']} / "
+            f"{ml['subcategory']} with {round(ml['subcategory_confidence'] * 100)}% probability.",
+            f"Priority {ml['priority']} with {round(ml['priority_confidence'] * 100)}% probability"
+            + ("." if priority else ", too uncertain to suggest."),
+        ]
+        return Classification(
+            fields=_fields(cat, sub, priority, None),
+            urgency_score=None,
+            confidence=round(float(ml["confidence"]), 3),
+            reasons=reasons,
+            sources={"llm": None, "ml": ml},
+            duplicates=duplicates,
+            prompt_version_id=None,
+            model=ml["model"],
+            source="ml",
+            model_version_id=ml_version.version.id if ml_version else None,
+        )
+
     pv = prompt_version_id(db, CLASSIFY)
     db.commit()  # keep the prompt row even if the AI call fails
     data, result = get_gateway().generate(
@@ -115,38 +194,20 @@ def classify(
         json_output=True,
     )
     reasons = [str(r)[:300] for r in (data.get("reasons") or []) if str(r).strip()][:6]
-    by_name = {c.name.lower(): c for c in rows if c.parent_id is None}
-    category = by_name.get(str(data.get("category") or "").strip().lower())
-    subcategory = None
-    if category is not None and data.get("subcategory"):
-        subcategory = next(
-            (
-                c
-                for c in rows
-                if c.parent_id == category.id
-                and c.name.lower() == str(data["subcategory"]).strip().lower()
-            ),
-            None,
-        )
+    category, subcategory = _by_names(rows, data.get("category"), data.get("subcategory"))
     if category is None and data.get("category"):
         reasons.append(
             f"The AI proposed an unknown category ({str(data['category'])[:60]}); left empty."
         )
-    priority = data.get("priority") if data.get("priority") in PRIORITIES else None
-    severity = data.get("severity") if data.get("severity") in SEVERITIES else None
-    group = (subcategory.default_group_id if subcategory else None) or (
-        category.default_group_id if category else None
-    )
-    fields = {
-        "category_id": str(category.id) if category else None,
-        "subcategory_id": str(subcategory.id) if subcategory else None,
-        "priority": priority,
-        "severity": severity,
-        "assignment_group_id": str(group) if group else None,
-    }
+    if ml and (ml["subcategory"] != (subcategory.name if subcategory else None)):
+        reasons.append(
+            f"The text classifier disagrees: it suggests {ml['category']} / {ml['subcategory']} "
+            f"({round(ml['subcategory_confidence'] * 100)}%)."
+        )
     confidence = _clamp(data.get("confidence"), 0.0) or 0.0
+    model = f"{result.provider}:{result.model}"
     return Classification(
-        fields=fields,
+        fields=_fields(category, subcategory, data.get("priority"), data.get("severity")),
         urgency_score=_clamp(data.get("urgency_score")),
         confidence=round(confidence, 3),
         reasons=reasons or ["The AI gave no reasons; treat this suggestion with care."],
@@ -156,13 +217,15 @@ def classify(
                 "subcategory": data.get("subcategory"),
                 "priority": data.get("priority"),
                 "confidence": confidence,
-                "model": f"{result.provider}:{result.model}",
+                "model": model,
             },
-            "ml": None,  # the trained classifier is added with the ML models (Day 5)
+            "ml": ml,
         },
-        duplicates=similar_tickets(db, tenant_id, f"{title} {description}", exclude=exclude_ticket),
+        duplicates=duplicates,
         prompt_version_id=pv,
-        model=f"{result.provider}:{result.model}",
+        model=model + (f" + {ml['model']}" if ml else ""),
+        source="combined" if ml else "llm",
+        model_version_id=ml_version.version.id if ml_version else None,
     )
 
 
@@ -213,7 +276,9 @@ def _store(
     payload: dict[str, Any],
     reasons: list[str],
     confidence: float | None,
-    pv: uuid.UUID,
+    pv: uuid.UUID | None,
+    source: str = "llm",
+    model_version_id: uuid.UUID | None = None,
 ) -> AiSuggestion:
     suggestion = AiSuggestion(
         tenant_id=t.tenant_id,
@@ -222,8 +287,9 @@ def _store(
         payload=payload,
         reasons=reasons,
         confidence=confidence,
-        source="llm",
+        source=source,
         prompt_version_id=pv,
+        model_version_id=model_version_id,
         status="pending",
     )
     db.add(suggestion)
@@ -250,6 +316,8 @@ def suggest_classification(db: Session, t: Ticket, user_id: uuid.UUID | None) ->
         reasons=result.reasons,
         confidence=result.confidence,
         pv=result.prompt_version_id,
+        source=result.source,
+        model_version_id=result.model_version_id,
     )
 
 

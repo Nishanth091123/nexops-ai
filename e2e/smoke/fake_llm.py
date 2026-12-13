@@ -11,6 +11,7 @@ about real model quality. Never point a real deployment at it.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -71,7 +72,20 @@ class Handler(BaseHTTPRequestHandler):
             lines.append("data: [DONE]\n\n")
             self._send(200, "".join(lines).encode(), "text/event-stream")
             return
-        if "triage" in system:
+        if "automation workflows" in system:
+            # Action proposal: unlock Karthik's account when asked to, using the opaque id the
+            # server listed (emails are redacted before they reach any model).
+            user = req["messages"][-1]["content"]
+            found = re.search(r"(acct-\d{3}) = Karthik Subramanian", user)
+            wants = "unlock" in user.lower() and found
+            text = json.dumps(
+                {
+                    "workflow_key": "unlock_account" if wants else "none",
+                    "account": found.group(1) if found else None,
+                    "justification": "Karthik is locked out after failed sign-ins.",
+                }
+            )
+        elif "triage" in system:
             text = json.dumps(CLASSIFY)
         elif "summar" in system:
             text = json.dumps(SUMMARY)

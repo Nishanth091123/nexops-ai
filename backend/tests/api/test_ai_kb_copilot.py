@@ -37,6 +37,7 @@ class FakeLlm:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
+        self.proposal_account: str | None = None  # None = pick Karthik's id from the prompt
         self.stream_reply = (
             "Open the VPN client and sign in with your work account [1].\n"
             "If it drops every few minutes, switch to the TCP profile [1]."
@@ -47,7 +48,18 @@ class FakeLlm:
     ) -> LlmResult:
         self.calls.append((system, user))
         props = (schema or {}).get("properties", {})
-        if "category" in props:
+        if "workflow_key" in props:
+            found = re.search(r"(acct-\d{3}) = Karthik Subramanian", user)
+            account = self.proposal_account or (found.group(1) if found else "acct-999")
+            unlock = "unlock" in user.lower()
+            text = json.dumps(
+                {
+                    "workflow_key": "unlock_account" if unlock else "none",
+                    "account": account,
+                    "justification": "Karthik reports being locked out after failed sign-ins.",
+                }
+            )
+        elif "category" in props:
             text = json.dumps(
                 {
                     "category": "Network",
@@ -116,7 +128,12 @@ def test_ai_features_say_not_configured_without_a_provider(
     login: Callable[..., Session],
 ) -> None:
     emp, eng = login(EMPLOYEE), login(ENGINEER)
-    assert emp.get("/ai/status").json() == {"llm_configured": False, "search_mode": "keyword_only"}
+    assert emp.get("/ai/status").json() == {
+        "llm_configured": False,
+        "search_mode": "keyword_only",
+        "ml_classifier": False,
+        "sla_model": False,
+    }
     assert_error(
         emp.post("/ai/tickets/classify", json={"title": "VPN", "description": "drops"}),
         503,
@@ -468,3 +485,54 @@ def test_copilot_creates_a_ticket_and_usage_is_logged(
     assert rows["copilot"]["calls"] >= 1
     prompts = admin.get("/admin/prompts").json()
     assert {p["name"] for p in prompts} >= {"ticket_classify", "kb_answer", "ticket_solution"}
+
+
+def test_copilot_proposes_a_validated_action_but_never_runs_it(
+    login: Callable[..., Session], llm: FakeLlm
+) -> None:
+    eng, emp, admin = login(ENGINEER), login(EMPLOYEE), login(ADMIN)
+    admin.post("/automation/environment/reset")
+    conv = eng.post("/copilot/conversations", json={}).json()
+    question = "Karthik Subramanian is locked out of his account, can you unlock it?"
+    events = _sse(
+        eng.post(f"/copilot/conversations/{conv['id']}/messages", json={"content": question})
+    )
+    proposals = [d for k, d in events if k == "action_proposal"]
+    assert len(proposals) == 1 and [k for k, _ in events][-1] == "done"
+    prop = proposals[0]
+    assert prop["workflow_key"] == "unlock_account" and prop["requires_approval"] is True
+    assert prop["params"] == {"account_email": EMPLOYEE} and prop["simulated"] is True
+    # Emails never reach the model: accounts are listed by opaque ids.
+    proposal_prompt = next(u for s, u in llm.calls if "automation workflows" in s)
+    assert "@" not in proposal_prompt and "acct-" in proposal_prompt
+    # Nothing ran: the account is still locked and no request exists until the user submits.
+    env = eng.get("/automation/environment").json()
+    assert next(a for a in env["accounts"] if a["email"] == EMPLOYEE)["locked"] is True
+    before = len(eng.get("/automation/requests", params={"mine": True}).json()["items"])
+    submitted = eng.post(
+        "/automation/requests",
+        json={
+            "workflow_key": prop["workflow_key"],
+            "params": prop["params"],
+            "justification": prop["justification"],
+            "copilot_message_id": prop["message_id"],
+        },
+    ).json()
+    assert submitted["status"] == "pending" and submitted["requested_via"] == "copilot"
+    after = eng.get("/automation/requests", params={"mine": True}).json()["items"]
+    assert len(after) == before + 1
+
+    # A made-up account is dropped server-side, and employees never get proposals.
+    llm.proposal_account = "acct-999"
+    events = _sse(
+        eng.post(f"/copilot/conversations/{conv['id']}/messages", json={"content": question})
+    )
+    assert not [d for k, d in events if k == "action_proposal"]
+    llm.proposal_account = None
+    calls = len(llm.calls)
+    emp_conv = emp.post("/copilot/conversations", json={}).json()
+    events = _sse(
+        emp.post(f"/copilot/conversations/{emp_conv['id']}/messages", json={"content": question})
+    )
+    assert not [d for k, d in events if k == "action_proposal"]
+    assert not any("automation workflows" in s for s, _ in llm.calls[calls:])

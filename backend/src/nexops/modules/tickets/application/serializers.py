@@ -9,11 +9,14 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from nexops.ai_platform.models import IncidentPrediction, ModelVersion
 from nexops.modules.identity.infrastructure.models import Department, User
 from nexops.modules.tickets.api.schemas import (
     AttachmentOut,
     CategoryRef,
     CommentOut,
+    SlaFeatureOut,
+    SlaRiskOut,
     TicketDetail,
     TicketSummary,
     UserRef,
@@ -45,9 +48,11 @@ class Lookup:
         user_ids |= {u for u in extra_user_ids if u}
         cat_ids = {c for t in tickets for c in (t.category_id, t.subcategory_id) if c}
         group_ids = {t.assignment_group_id for t in tickets if t.assignment_group_id}
+        from nexops.ml.predict import risk_scores
         from nexops.services.ticket_intelligence.service import latest_confidence
 
         self.ai_confidence = latest_confidence(db, [t.id for t in tickets])
+        self.sla_risk = risk_scores(db, [t.id for t in tickets])
         self.users = (
             {
                 u.id: u.full_name
@@ -114,16 +119,33 @@ def summary(t: Ticket, lk: Lookup, now: datetime | None = None) -> TicketSummary
         created_at=t.created_at,
         resolution_due_at=t.resolution_due_at,
         sla_state=sla_state(t, now or datetime.now(UTC)),
-        # Filled in by the ML stage (Day 5); null means "no model output yet".
-        sla_risk_score=None,
+        # Probability of breaching the resolution SLA from the trained model; null when the
+        # ticket is not scored (no model yet, closed, paused, or already past its deadline).
+        sla_risk_score=risk.score if (risk := lk.sla_risk.get(t.id)) else None,
         # Confidence of the newest AI classification suggestion; null when there is none.
         ai_confidence=lk.ai_confidence.get(t.id),
         is_synthetic=t.is_synthetic,
     )
 
 
-def summaries(db: Session, tickets: Sequence[Ticket]) -> list[TicketSummary]:
+def sla_risk_out(db: Session, p: IncidentPrediction) -> SlaRiskOut:
+    mv = db.get(ModelVersion, p.model_version_id)
+    return SlaRiskOut(
+        score=p.score,
+        label="at_risk" if p.label == "at_risk" else "ok",
+        top_features=[SlaFeatureOut(**f) for f in p.top_features],
+        model_version=f"{mv.name} v{mv.version}" if mv else "unknown",
+        scored_at=p.created_at,
+    )
+
+
+def summaries(
+    db: Session, tickets: Sequence[Ticket], *, include_predictions: bool = True
+) -> list[TicketSummary]:
+    """``include_predictions=False`` hides the SLA risk score (employees see SLA state only)."""
     lk = Lookup(db, tickets)
+    if not include_predictions:
+        lk.sla_risk = {}
     now = datetime.now(UTC)
     return [summary(t, lk, now) for t in tickets]
 
@@ -142,10 +164,14 @@ def detail(db: Session, t: Ticket, *, include_internal: bool) -> TicketDetail:
     )
     rating = db.scalar(select(SatisfactionRating.score).where(SatisfactionRating.ticket_id == t.id))
     lk = Lookup(db, [t], (c.author_id for c in comments))
+    if not include_internal:  # risk scores are for IT staff, like internal notes
+        lk.sla_risk = {}
     dept = db.get(Department, t.department_id) if t.department_id else None
     base = summary(t, lk)
+    risk = lk.sla_risk.get(t.id)
     return TicketDetail(
         **base.model_dump(),
+        sla_risk=sla_risk_out(db, risk) if risk else None,
         description=t.description,
         source=t.source,
         subcategory=lk.category(t.subcategory_id),
