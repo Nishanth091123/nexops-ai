@@ -46,7 +46,7 @@ export function getAccessToken(): string | null {
   return accessToken
 }
 
-async function toError(resp: Response): Promise<ApiError> {
+export async function toError(resp: Response): Promise<ApiError> {
   const requestId = resp.headers.get('X-Request-ID')
   try {
     const body = (await resp.json()) as { error?: { code: string; message: string; details?: ApiError['details'] } }
@@ -122,8 +122,9 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   }
   if (!resp.ok) throw await toError(resp)
   if (opts.raw) return resp as unknown as T
-  if (resp.status === 204 || resp.status === 202) return undefined as T
-  return (await resp.json()) as T
+  if (resp.status === 204) return undefined as T
+  const text = await resp.text() // 202 may or may not carry a body (KB uploads do)
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
 export const api = {

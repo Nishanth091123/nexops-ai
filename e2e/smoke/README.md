@@ -10,6 +10,17 @@ make web                # terminal 2
 cd e2e/smoke && npm i playwright-core
 DEMO_PASSWORD=... SHOT_DIR=/tmp node check.mjs   # sign-in, tickets, dashboard, profile, employee limits
 DEMO_PASSWORD=... SHOT_DIR=/tmp node admin.mjs   # administration screens and permission checks
+NO_AI=1 DEMO_PASSWORD=... node ai.mjs            # KB + "not configured" AI states (API without a key)
+DEMO_PASSWORD=... node ai.mjs                    # KB, Copilot, triage, solutions (API with a model)
+```
+
+`ai.mjs` needs a model behind the API. Without a real key, use the scripted test double
+(canned replies, for checks only, never for a real deployment):
+
+```bash
+python3 e2e/smoke/fake_llm.py 9900
+FALLBACK_LLM_BASE_URL=http://127.0.0.1:9900 FALLBACK_LLM_MODEL=scripted-test-double make api
+make worker
 ```
 
 Each step prints `OK` or `FAIL`, then any browser console errors.

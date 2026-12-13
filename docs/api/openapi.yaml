@@ -713,6 +713,23 @@ paths:
                 items: { $ref: "#/components/schemas/AssignmentGroup" }
 
   # ------------------------------------------------------------------ Ticket Intelligence
+  /ai/status:
+    get:
+      tags: [Ticket Intelligence]
+      operationId: getAiStatus
+      x-permission: self
+      summary: Whether AI features can be offered (any signed-in user). No provider details.
+      responses:
+        "200":
+          description: AI availability
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [llm_configured, search_mode]
+                properties:
+                  llm_configured: { type: boolean }
+                  search_mode: { type: string, enum: [hybrid, keyword_only] }
   /ai/tickets/classify:
     post:
       tags: [Ticket Intelligence]

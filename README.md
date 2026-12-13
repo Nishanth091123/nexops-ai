@@ -3,9 +3,11 @@
 An AI-assisted IT Service Management platform: ticketing with SLAs, AI triage, a
 knowledge-base Copilot with citations, SLA-breach prediction, and approval-gated automation.
 
-> **Status: in development (Day 3 of 7).** Sign-in, roles, the full ticket lifecycle with SLAs,
-> notifications, audit log, a live dashboard and the administration area work end to end. AI triage,
-> the Copilot, ML models and automation are not built yet and are not shown in the app.
+> **Status: in development (Day 4 of 7).** Sign-in, roles, the full ticket lifecycle with SLAs,
+> notifications, audit log, a live dashboard, the administration area, the knowledge base, AI triage
+> suggestions and the RAG Copilot work end to end. The AI features need an API key (Gemini, or any
+> OpenAI-compatible model); without one they show *Not configured*. ML models and automation are
+> not built yet and are not shown in the app.
 > See [What works today](#what-works-today).
 
 ## Principles
@@ -29,7 +31,7 @@ and a React + TypeScript frontend. Details: [overview](docs/architecture/overvie
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Query, React Router, Recharts, React Hook Form + Zod, Vitest |
 | Backend | Python 3.12, FastAPI, Pydantic, SQLAlchemy 2, Alembic |
 | Data | PostgreSQL 16 + pgvector (Neon in the cloud), Redis |
-| AI / ML | Gemini 2.5 Flash via an LLM gateway (Ollama fallback), bge-small-en-v1.5 embeddings, scikit-learn / XGBoost, MLflow |
+| AI / ML | Gemini 3.8 Flash via an LLM gateway (OpenAI-compatible fallback such as Ollama), Celery jobs, Postgres full-text + pgvector hybrid search, optional bge-small-en-v1.5 embeddings, scikit-learn / XGBoost, MLflow |
 | Ops | Docker, Docker Compose, GitHub Actions |
 
 ## What works today
@@ -48,21 +50,36 @@ and a React + TypeScript frontend. Details: [overview](docs/architecture/overvie
 | Administration screens: users and invitations, roles and permissions, departments, categories, SLA policies, integration status with live test, audit log with change diff | Done, tested in a real browser (`e2e/smoke`) |
 | Synthetic ticket generator and demo seed (labelled `is_synthetic`, *Synthetic data* badge) | Done, tested |
 | Health/readiness API, Docker images, Compose stack, CI | Done |
-| LLM gateway, AI triage, KB ingestion, RAG Copilot | Planned: Day 4 |
+| LLM gateway: Gemini REST then OpenAI-compatible fallback, PII redaction before sending, timeouts, retries, structured JSON output, versioned prompts, one usage row per call (`GET /admin/ai-usage`) | Done, tested with mocked HTTP; **not yet run against a live Gemini key** |
+| AI triage: category, priority, severity, group with reasons and confidence; live preview while typing; suggestions on new tickets via a background job; engineers accept, correct or reject (history + audit); never auto-applied | Done, tested |
+| Knowledge base: articles (Markdown), PDF/DOCX/TXT/MD upload with background indexing, page-aware chunks, prompt-injection screening, hybrid search (full-text + pgvector, RRF), visibility (IT-only articles), ratings | Done, tested. Semantic search needs the optional embedding model; without it search runs keyword-only and says so |
+| RAG Copilot: streamed answers (SSE) only from retrieved articles, citations, "grounded" check, refuses to guess when nothing matches, feedback, escalate to a ticket with an AI summary | Done, tested |
+| Suggested solutions for engineers from KB articles and similar resolved tickets, with numbered citations | Done, tested |
 | ML models (classifier, SLA-breach), approval-gated automation | Planned: Day 5 |
 | Security hardening, end-to-end tests | Planned: Day 6 |
 | Deployment (Render + Neon + Cloudflare Pages) | Planned: Day 7 |
 
 Fields reserved for later days are returned as `null` and never filled with made-up values:
-`sla_risk_score` and `ai_confidence` (Day 5 and Day 4). Integrations without keys (Gemini, SMTP)
-report *Not configured* with setup steps on `GET /api/v1/admin/integrations`.
+`sla_risk_score` (Day 5) and the ML half of triage (`sources.ml`, Day 5). Integrations without keys
+(Gemini, fallback LLM, embeddings, SMTP) report *Not configured* with setup steps on
+`GET /api/v1/admin/integrations`.
+
+"Grounded" (shown as *Cites sources*) means every substantive line of an AI answer cites a
+retrieved knowledge source. It does not mean the answer was checked to be correct; answers
+without full citations are labelled *Not verified*.
 
 ## Screenshots
 Taken against the seeded demo database (synthetic data): [dashboard](docs/screenshots/dashboard.png),
 [ticket queue](docs/screenshots/tickets.png), [profile & sessions](docs/screenshots/profile.png),
 admin [users](docs/screenshots/admin-users.png), [roles](docs/screenshots/admin-roles.png),
 [categories](docs/screenshots/admin-categories.png), [SLA](docs/screenshots/admin-sla.png),
-[integrations](docs/screenshots/admin-integrations.png), [audit log](docs/screenshots/admin-audit.png).
+[integrations](docs/screenshots/admin-integrations.png), [audit log](docs/screenshots/admin-audit.png),
+[knowledge base](docs/screenshots/kb.png), [article](docs/screenshots/kb-article.png),
+[Copilot without a key](docs/screenshots/copilot-not-configured.png).
+The AI screenshots ([Copilot](docs/screenshots/copilot.png), [new-ticket preview](docs/screenshots/new-ticket-ai.png),
+[ticket AI panel](docs/screenshots/ticket-ai.png)) were taken with the scripted **test double**
+`e2e/smoke/fake_llm.py` as the model (its name, `scripted-test-double`, is visible in them):
+they show the real UI and pipeline, not the answer quality of a real model.
 Browser smoke checks live in [e2e/smoke](e2e/smoke/README.md).
 
 ## Run locally
@@ -74,6 +91,7 @@ make up          # Postgres + pgvector and Redis
 make migrate     # apply migrations
 make seed        # reference data + synthetic demo users and ~90 days of tickets
 make api         # http://localhost:8000/api/v1/docs
+make worker      # background jobs: document indexing, AI triage (or set JOBS_EAGER=true)
 make web         # http://localhost:5173
 make check       # lint, type checks and tests
 ```
@@ -96,6 +114,11 @@ as `.eml` files marked as development copies.
 ## Configuration
 All settings are environment variables; see [.env.example](.env.example). Optional
 integrations (Gemini, SMTP) can stay empty: the app reports them as *Not configured*.
+
+To turn on the AI features, set `GEMINI_API_KEY` (from Google AI Studio) and restart the API and
+worker. Or point `FALLBACK_LLM_BASE_URL` / `FALLBACK_LLM_MODEL` at any OpenAI-compatible server,
+for example a local Ollama. For semantic search, run `uv sync --extra embeddings` and set
+`EMBEDDINGS_ENABLED=true` (the model is downloaded from Hugging Face on first use).
 Production refuses to start with the development JWT secret or a localhost database.
 
 ## Synthetic data

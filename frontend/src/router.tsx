@@ -13,6 +13,10 @@ const TicketDetailPage = lazy(() => import('./pages/TicketDetailPage').then((m) 
 const NewTicketPage = lazy(() => import('./pages/NewTicketPage').then((m) => ({ default: m.NewTicketPage })))
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })))
 const DesignSystemPage = lazy(() => import('./pages/DesignSystemPage').then((m) => ({ default: m.DesignSystemPage })))
+const KnowledgePage = lazy(() => import('./pages/KnowledgePage').then((m) => ({ default: m.KnowledgePage })))
+const ArticlePage = lazy(() => import('./pages/ArticlePage').then((m) => ({ default: m.ArticlePage })))
+const ArticleEditorPage = lazy(() => import('./pages/ArticleEditorPage').then((m) => ({ default: m.ArticleEditorPage })))
+const CopilotPage = lazy(() => import('./pages/CopilotPage').then((m) => ({ default: m.CopilotPage })))
 const AdminLayout = lazy(() => import('./pages/admin/AdminLayout').then((m) => ({ default: m.AdminLayout })))
 const UsersPage = lazy(() => import('./pages/admin/UsersPage').then((m) => ({ default: m.UsersPage })))
 const RolesPage = lazy(() => import('./pages/admin/RolesPage').then((m) => ({ default: m.RolesPage })))
@@ -40,6 +44,12 @@ export const router = createBrowserRouter([
       { path: 'tickets', element: <TicketsPage /> },
       { path: 'tickets/new', element: <NewTicketPage /> },
       { path: 'tickets/:id', element: <TicketDetailPage /> },
+      { path: 'kb', element: <RequirePermission permission="kb.read"><KnowledgePage /></RequirePermission> },
+      { path: 'kb/new', element: <RequirePermission permission="kb.write"><ArticleEditorPage /></RequirePermission> },
+      { path: 'kb/:id', element: <RequirePermission permission="kb.read"><ArticlePage /></RequirePermission> },
+      { path: 'kb/:id/edit', element: <RequirePermission permission="kb.write"><ArticleEditorPage /></RequirePermission> },
+      { path: 'copilot', element: <RequirePermission permission="copilot.use"><CopilotPage /></RequirePermission> },
+      { path: 'copilot/:id', element: <RequirePermission permission="copilot.use"><CopilotPage /></RequirePermission> },
       { path: 'profile', element: <ProfilePage /> },
       {
         path: 'admin',

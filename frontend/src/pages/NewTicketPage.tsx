@@ -1,14 +1,17 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useNavigate } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Paperclip } from 'lucide-react'
+import { ArrowLeft, Paperclip, Sparkles } from 'lucide-react'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { errorMessage, useToast } from '../lib/toast'
 import type { Category, TicketDetail } from '../lib/types'
+import { useAiStatus, type ClassificationSuggestion } from '../lib/ai'
+import { Badge, HonestyLabel } from '../components/ui/Badge'
+import { Spinner } from '../components/ui/States'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Field, Input, Select, Textarea } from '../components/ui/Field'
@@ -38,6 +41,27 @@ export function NewTicketPage() {
     defaultValues: { title: '', description: '', category_id: '', subcategory_id: '', priority: '' },
   })
   const categoryId = useWatch({ control, name: 'category_id' })
+  const title = useWatch({ control, name: 'title' })
+  const description = useWatch({ control, name: 'description' })
+  const aiStatus = useAiStatus()
+  const [debounced, setDebounced] = useState({ title: '', description: '' })
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced({ title: title.trim(), description: description.trim() }), 900)
+    return () => clearTimeout(id)
+  }, [title, description])
+  const preview = useQuery({
+    queryKey: ['classify-preview', debounced],
+    queryFn: () => api.post<ClassificationSuggestion>('/ai/tickets/classify', debounced),
+    enabled: !!aiStatus.data?.llm_configured && debounced.title.length >= 3 && debounced.description.length >= 15,
+    staleTime: Infinity,
+    retry: false,
+  })
+  const applySuggestion = (s: ClassificationSuggestion) => {
+    setValue('category_id', s.fields.category_id ?? '')
+    setValue('subcategory_id', s.fields.subcategory_id ?? '')
+    if (s.fields.priority && (staff || s.fields.priority !== 'P1')) setValue('priority', s.fields.priority)
+    toast.success('AI suggestion copied into the form. Review it before creating the ticket.')
+  }
   const subcategories = categories.data?.find((c) => c.id === categoryId)?.subcategories.filter((sc) => sc.is_active) ?? []
 
   const onSubmit = handleSubmit(async (v) => {
@@ -93,7 +117,7 @@ export function NewTicketPage() {
             {(p) => <Textarea {...p} rows={6} placeholder="What happened, what you tried, and how it affects your work." {...register('description')} />}
           </Field>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Category" hint="Optional. AI suggestions arrive in a later stage.">
+            <Field label="Category" hint="Optional. IT reviews it during triage.">
               {(p) => (
                 <Select {...p} {...register('category_id', { onChange: () => setValue('subcategory_id', '') })}>
                   <option value="">Not sure</option>
@@ -129,6 +153,7 @@ export function NewTicketPage() {
               )}
             </Field>
           </div>
+          {aiStatus.data?.llm_configured && <PreviewCard query={preview} categories={categories.data ?? []} onApply={applySuggestion} />}
           <Field label="Attachments" hint="Optional. PNG, JPEG, PDF, TXT, LOG, DOCX, XLSX or ZIP, up to 20 MB each.">
             {(p) => (
               <label className="flex cursor-pointer items-center gap-2 rounded-control border border-dashed border-border px-3 py-3 text-sm text-text-muted hover:border-primary">
@@ -155,6 +180,57 @@ export function NewTicketPage() {
           </div>
         </form>
       </Card>
+    </div>
+  )
+}
+
+function PreviewCard({ query, categories, onApply }: { query: { data?: ClassificationSuggestion; isFetching: boolean; isError: boolean; error: unknown }; categories: Category[]; onApply: (s: ClassificationSuggestion) => void }) {
+  const s = query.data
+  if (!s && !query.isFetching && !query.isError) {
+    return <p className="flex items-center gap-2 text-xs text-text-muted"><Sparkles className="size-3.5 text-ai-soft" /> Describe the problem and AI will suggest a category and priority.</p>
+  }
+  const cat = categories.find((c) => c.id === s?.fields.category_id)
+  const sub = cat?.subcategories.find((c) => c.id === s?.fields.subcategory_id)
+  return (
+    <div className="space-y-2 rounded-card border border-ai/30 bg-ai/5 p-3 text-sm" aria-live="polite">
+      <div className="flex flex-wrap items-center gap-2">
+        <HonestyLabel kind="ai-suggestion" />
+        {query.isFetching && <Spinner className="size-3.5" label="Analysing" />}
+        {s && <Badge>Confidence {Math.round(s.confidence * 100)}%</Badge>}
+      </div>
+      {query.isError ? (
+        <p className="text-xs text-text-muted">AI suggestion unavailable right now ({errorMessage(query.error)}). You can still create the ticket.</p>
+      ) : s ? (
+        <>
+          <p>
+            {cat ? `${cat.name}${sub ? ` / ${sub.name}` : ''}` : 'No category match'}
+            {s.fields.priority && ` · ${s.fields.priority}`}
+            {s.fields.severity && ` · ${s.fields.severity} severity`}
+          </p>
+          <ul className="list-disc pl-4 text-xs text-text-muted">
+            {s.reasons.map((r, i) => (
+              <li key={i}>{r}</li>
+            ))}
+          </ul>
+          {s.duplicates.length > 0 && (
+            <div className="text-xs">
+              <p className="font-medium">Possibly the same issue:</p>
+              <ul className="mt-1 space-y-0.5">
+                {s.duplicates.map((d) => (
+                  <li key={d.ticket.id}>
+                    <a className="hover:underline" href={`/tickets/${d.ticket.id}`} target="_blank" rel="noreferrer">
+                      <span className="font-mono text-text-muted">{d.ticket.number}</span> {d.ticket.title}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <Button size="sm" variant="ai" onClick={() => onApply(s)}>
+            Use these values
+          </Button>
+        </>
+      ) : null}
     </div>
   )
 }

@@ -116,6 +116,7 @@ def test_ai_features_say_not_configured_without_a_provider(
     login: Callable[..., Session],
 ) -> None:
     emp, eng = login(EMPLOYEE), login(ENGINEER)
+    assert emp.get("/ai/status").json() == {"llm_configured": False, "search_mode": "keyword_only"}
     assert_error(
         emp.post("/ai/tickets/classify", json={"title": "VPN", "description": "drops"}),
         503,
@@ -301,6 +302,7 @@ def test_classification_preview(login: Callable[..., Session], llm: FakeLlm) -> 
         "title": "VPN keeps dropping",
         "description": "Call me on +91 98765 43210, my VPN drops. Email karthik@example.org",
     }
+    assert emp.get("/ai/status").json()["llm_configured"] is True
     resp = emp.post("/ai/tickets/classify", json=body)
     assert resp.status_code == 200, resp.text
     out = resp.json()

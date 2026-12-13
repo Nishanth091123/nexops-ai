@@ -16,6 +16,7 @@ import { Dialog } from '../components/ui/Dialog'
 import { Field, Input, Select, Textarea } from '../components/ui/Field'
 import { EmptyState, ErrorState, LoadingBlock, Spinner } from '../components/ui/States'
 import { PriorityBadge, SlaBadge, StatusBadge } from '../components/tickets/TicketBadges'
+import { AiPanel } from '../components/tickets/AiPanel'
 
 type DialogKind = 'assign' | 'edit' | 'escalate' | 'resolve' | 'reopen' | 'rate' | 'link' | null
 
@@ -176,6 +177,7 @@ export function TicketDetailPage() {
         </div>
 
         <div className="space-y-5">
+          {can('ticket.read.all') && <AiPanel ticket={t} onApplied={() => refresh()} />}
           <Card className="rounded-panel">
             <h2 className="mb-2 font-semibold">Details</h2>
             <dl className="divide-y divide-border/60">
@@ -184,6 +186,7 @@ export function TicketDetailPage() {
               <Row label="Category">
                 {t.category?.name ?? 'Uncategorised'}
                 {t.subcategory && ` / ${t.subcategory.name}`}
+                {t.category_set_by === 'ai' && <span className="ml-1 text-xs text-ai-soft" title="Suggested by AI and accepted by an engineer">(AI, accepted)</span>}
               </Row>
               <Row label="Group">{t.assignment_group?.name ?? '—'}</Row>
               <Row label="Assignee">{t.assignee?.full_name ?? 'Unassigned'}</Row>
@@ -348,7 +351,7 @@ function Related({ ticketId, onLink, canLink }: { ticketId: string; onLink: () =
   })
   return (
     <div className="space-y-3">
-      <p className="text-xs text-text-muted">Manually linked tickets. Similar-ticket detection with embeddings arrives with the AI stage.</p>
+      <p className="text-xs text-text-muted">Tickets linked by IT staff (duplicates, parent and related incidents).</p>
       {related.isLoading ? (
         <LoadingBlock rows={2} />
       ) : related.isError ? (

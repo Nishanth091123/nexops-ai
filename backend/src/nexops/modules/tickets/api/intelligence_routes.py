@@ -10,8 +10,9 @@ from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from nexops.ai_platform.gateway import get_gateway
 from nexops.ai_platform.models import AiSuggestion, PromptVersion
-from nexops.api.deps import AppSettings, DbSession, Principal, require
+from nexops.api.deps import AppSettings, CurrentPrincipal, DbSession, Principal, require
 from nexops.core import rate_limit
 from nexops.modules.tickets.api.schemas import RelatedTicket
 from nexops.modules.tickets.application import serializers
@@ -106,6 +107,22 @@ def suggestion_out(db: DbSession, s: AiSuggestion) -> SuggestionOut:
         prompt_version=f"{pv.name}@v{pv.version}" if pv else None,
         model_version=payload.get("model"),
         created_at=s.created_at,
+    )
+
+
+class AiStatus(BaseModel):
+    llm_configured: bool
+    search_mode: Literal["hybrid", "keyword_only"]
+
+
+@router.get("/ai/status", operation_id="getAiStatus")
+def ai_status(p: CurrentPrincipal, settings: AppSettings) -> AiStatus:
+    """What the UI may offer. Names no provider, model or key: that is admin-only detail."""
+    from nexops.ai_platform.embeddings import embedder_status
+
+    return AiStatus(
+        llm_configured=get_gateway(settings).configured,
+        search_mode="hybrid" if embedder_status(settings)[0] == "configured" else "keyword_only",
     )
 
 
