@@ -14,7 +14,7 @@ Split: oldest 80% of tickets for training, newest 20% for testing (time-based).
 | priority_macro_f1 | 0.3974 | 0.1503 |
 | test_tickets | 1149 |  |
 
-MLflow run: 453df58d705043a2b1c6315433e11687
+MLflow run: c28abfd2142c49f5b41a4ef84d3f938d
 
 ## sla_breach v1: promoted to production
 
@@ -30,12 +30,12 @@ MLflow run: 453df58d705043a2b1c6315433e11687
 | test_breach_rate | 0.0793 |  |
 | threshold | 0.3 |  |
 
-MLflow run: 55231ce6ef644251ad1b51a633cf53c7
+MLflow run: 5aa96a17f99b4c5fb274965f7e254bca
 
 Notes
 
 - The classifier baseline always predicts the most common class. The SLA baseline uses
   the historical breach rate of the ticket's priority.
-- Synthetic ticket text comes from templates, so subcategory accuracy is much higher than
-  it would be on real, messy tickets. Priority is harder because it also depends on things
-  the text does not say (for example the requester's role).
+- Synthetic ticket text comes from templates, so subcategory accuracy is much higher
+  than it would be on real, messy tickets. Priority is harder because it also depends
+  on things the text does not say (for example the requester's role).

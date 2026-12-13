@@ -3,11 +3,12 @@
 An AI-assisted IT Service Management platform: ticketing with SLAs, AI triage, a
 knowledge-base Copilot with citations, SLA-breach prediction, and approval-gated automation.
 
-> **Status: in development (Day 4 of 7).** Sign-in, roles, the full ticket lifecycle with SLAs,
-> notifications, audit log, a live dashboard, the administration area, the knowledge base, AI triage
-> suggestions and the RAG Copilot work end to end. The AI features need an API key (Gemini, or any
-> OpenAI-compatible model); without one they show *Not configured*. ML models and automation are
-> not built yet and are not shown in the app.
+> **Status: in development (Day 5 of 7).** Sign-in, roles, the full ticket lifecycle with SLAs,
+> notifications, audit log, a live dashboard, the administration area, the knowledge base, AI triage,
+> the RAG Copilot, trained ML models (ticket classifier, SLA-breach risk) and approval-gated
+> automation work end to end. LLM features need an API key (Gemini, or any OpenAI-compatible
+> model); without one they show *Not configured*. Models are trained on synthetic data, and
+> automation acts on a labelled simulated IT environment, not real systems.
 > See [What works today](#what-works-today).
 
 ## Principles
@@ -55,12 +56,16 @@ and a React + TypeScript frontend. Details: [overview](docs/architecture/overvie
 | Knowledge base: articles (Markdown), PDF/DOCX/TXT/MD upload with background indexing, page-aware chunks, prompt-injection screening, hybrid search (full-text + pgvector, RRF), visibility (IT-only articles), ratings | Done, tested. Semantic search needs the optional embedding model; without it search runs keyword-only and says so |
 | RAG Copilot: streamed answers (SSE) only from retrieved articles, citations, "grounded" check, refuses to guess when nothing matches, feedback, escalate to a ticket with an AI summary | Done, tested |
 | Suggested solutions for engineers from KB articles and similar resolved tickets, with numbered citations | Done, tested |
-| ML models (classifier, SLA-breach), approval-gated automation | Planned: Day 5 |
+| ML ticket classifier (TF-IDF + logistic regression) joins AI triage; works without an LLM and says so in its reasons | Done, tested. Trained on synthetic tickets; beats a majority-class baseline (see [report](ml/evaluation/report.md)) |
+| SLA-breach model (XGBoost) with per-ticket feature contributions, re-scored every 5 minutes (Celery beat), shown to IT staff on tickets, dashboard and `GET /predictions/sla-risk` | Done, tested. Trained on synthetic tickets; ROC AUC 0.949 vs 0.813 baseline on a time-based test split |
+| Model registry: versioned joblib artifacts with SHA-256 check before loading, promotion only when a model beats its baseline, optional MLflow tracking, admin *ML models* page | Done, tested (tampered file is refused) |
+| Approval-gated automation: 7 typed workflows (check status, unlock, force password reset, add to allowlisted group, restart service, clear print queue, disable account), risk levels, no self-approval (also a DB constraint), high risk needs an automation admin, 24 h expiry, retries, audit + notifications + ticket history | Done, tested. Runs against the **simulated** environment only; no real directory/server adapter exists yet |
+| Copilot action proposals: the model may pick one catalogue workflow; the server validates it; the user must click *Submit for approval* | Done, tested with the scripted test double |
 | Security hardening, end-to-end tests | Planned: Day 6 |
 | Deployment (Render + Neon + Cloudflare Pages) | Planned: Day 7 |
 
-Fields reserved for later days are returned as `null` and never filled with made-up values:
-`sla_risk_score` (Day 5) and the ML half of triage (`sources.ml`, Day 5). Integrations without keys
+Until `make train` has run, `sla_risk_score` is `null`, triage uses the LLM only, and
+`GET /predictions/sla-risk` answers `model_state: not_trained`; nothing is filled with made-up values. Integrations without keys
 (Gemini, fallback LLM, embeddings, SMTP) report *Not configured* with setup steps on
 `GET /api/v1/admin/integrations`.
 
@@ -80,6 +85,11 @@ The AI screenshots ([Copilot](docs/screenshots/copilot.png), [new-ticket preview
 [ticket AI panel](docs/screenshots/ticket-ai.png)) were taken with the scripted **test double**
 `e2e/smoke/fake_llm.py` as the model (its name, `scripted-test-double`, is visible in them):
 they show the real UI and pipeline, not the answer quality of a real model.
+Day 5: [dashboard with breach risk and approvals](docs/screenshots/dashboard-day5.png),
+[ticket breach-risk card](docs/screenshots/ticket-sla-risk.png), [ML models](docs/screenshots/admin-ml-models.png),
+[workflow catalogue](docs/screenshots/automation-catalogue.png), [approved run](docs/screenshots/automation-request-approved.png),
+[failed run with retry](docs/screenshots/automation-failed-retry.png), [simulated environment](docs/screenshots/automation-environment.png),
+[Copilot action proposal](docs/screenshots/copilot-action-proposal.png) (test double as the model).
 Browser smoke checks live in [e2e/smoke](e2e/smoke/README.md).
 
 ## Run locally
@@ -90,14 +100,17 @@ cp .env.example .env   # then set SEED_DEMO_PASSWORD (12+ characters) for demo a
 make up          # Postgres + pgvector and Redis
 make migrate     # apply migrations
 make seed        # reference data + synthetic demo users and ~90 days of tickets
+make train       # train the classifier + SLA model (synthetic data), writes ml/evaluation/report.md
 make api         # http://localhost:8000/api/v1/docs
-make worker      # background jobs: document indexing, AI triage (or set JOBS_EAGER=true)
+make worker      # background jobs: indexing, AI triage, SLA scoring, automation (or JOBS_EAGER=true)
+make beat        # schedules SLA re-scoring (5 min) and approval expiry (10 min)
 make web         # http://localhost:5173
 make check       # lint, type checks and tests
 ```
 
 Or the whole stack in containers: `docker compose up --build`, then
-`docker compose --profile demo run --rm seed` for demo data, and open http://localhost:8080.
+`docker compose --profile demo run --rm seed` for demo data,
+`docker compose --profile ml run --rm train` for the models, and open http://localhost:8080.
 
 ### Demo accounts (synthetic, development only)
 All use the password you set in `SEED_DEMO_PASSWORD`. The seed refuses to create them in production.
@@ -120,6 +133,10 @@ worker. Or point `FALLBACK_LLM_BASE_URL` / `FALLBACK_LLM_MODEL` at any OpenAI-co
 for example a local Ollama. For semantic search, run `uv sync --extra embeddings` and set
 `EMBEDDINGS_ENABLED=true` (the model is downloaded from Hugging Face on first use).
 Production refuses to start with the development JWT secret or a localhost database.
+
+ML: `MODEL_DIR` holds trained artifacts (each is checksum-verified before loading),
+`MLFLOW_TRACKING_URI` (default a local SQLite file, `off` to disable; needs `uv sync --extra ml`),
+`SLA_RISK_THRESHOLD` (0.3, chosen on the test split). Automation: `APPROVAL_TTL_HOURS` (24).
 
 ## Synthetic data
 `make seed-csv` writes about 6,600 synthetic tickets covering 180 days, with weekday and

@@ -12,7 +12,7 @@ import { Card } from '../../components/ui/Card'
 import { Input, Select } from '../../components/ui/Field'
 import { EmptyState, ErrorState, LoadingBlock } from '../../components/ui/States'
 
-const ENTITY_TYPES = ['user', 'session', 'role', 'department', 'ticket', 'ticket_category', 'sla_policy', 'integration']
+const ENTITY_TYPES = ['user', 'session', 'role', 'department', 'ticket', 'ticket_category', 'sla_policy', 'integration', 'approval_request', 'workflow_execution', 'automation_workflow', 'simulated_environment']
 
 const show = (v: unknown) => (v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v))
 

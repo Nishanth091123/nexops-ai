@@ -9,7 +9,7 @@ import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { errorMessage, useToast } from '../lib/toast'
 import type { Category, TicketDetail } from '../lib/types'
-import { useAiStatus, type ClassificationSuggestion } from '../lib/ai'
+import { triageAvailable, useAiStatus, type ClassificationSuggestion } from '../lib/ai'
 import { Badge, HonestyLabel } from '../components/ui/Badge'
 import { Spinner } from '../components/ui/States'
 import { Button } from '../components/ui/Button'
@@ -52,7 +52,7 @@ export function NewTicketPage() {
   const preview = useQuery({
     queryKey: ['classify-preview', debounced],
     queryFn: () => api.post<ClassificationSuggestion>('/ai/tickets/classify', debounced),
-    enabled: !!aiStatus.data?.llm_configured && debounced.title.length >= 3 && debounced.description.length >= 15,
+    enabled: triageAvailable(aiStatus.data) && debounced.title.length >= 3 && debounced.description.length >= 15,
     staleTime: Infinity,
     retry: false,
   })
@@ -153,7 +153,7 @@ export function NewTicketPage() {
               )}
             </Field>
           </div>
-          {aiStatus.data?.llm_configured && <PreviewCard query={preview} categories={categories.data ?? []} onApply={applySuggestion} />}
+          {triageAvailable(aiStatus.data) && <PreviewCard query={preview} categories={categories.data ?? []} onApply={applySuggestion} />}
           <Field label="Attachments" hint="Optional. PNG, JPEG, PDF, TXT, LOG, DOCX, XLSX or ZIP, up to 20 MB each.">
             {(p) => (
               <label className="flex cursor-pointer items-center gap-2 rounded-control border border-dashed border-border px-3 py-3 text-sm text-text-muted hover:border-primary">

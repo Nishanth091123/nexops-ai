@@ -12,7 +12,10 @@ DEMO_PASSWORD=... SHOT_DIR=/tmp node check.mjs   # sign-in, tickets, dashboard, 
 DEMO_PASSWORD=... SHOT_DIR=/tmp node admin.mjs   # administration screens and permission checks
 NO_AI=1 DEMO_PASSWORD=... node ai.mjs            # KB + "not configured" AI states (API without a key)
 DEMO_PASSWORD=... node ai.mjs                    # KB, Copilot, triage, solutions (API with a model)
+DEMO_PASSWORD=... node automation.mjs            # Day 5: approvals, simulated runs, retry, Copilot proposal, ML risk
 ```
+
+`automation.mjs` also needs trained models (`make train`) and resets the simulated environment.
 
 `ai.mjs` needs a model behind the API. Without a real key, use the scripted test double
 (canned replies, for checks only, never for a real deployment):

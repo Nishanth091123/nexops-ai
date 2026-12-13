@@ -2,10 +2,12 @@ import { useNavigate } from 'react-router'
 import { relativeTime } from '../../lib/format'
 import type { TicketSummary } from '../../lib/types'
 import { Badge } from '../ui/Badge'
-import { PriorityBadge, SlaBadge, StatusBadge } from './TicketBadges'
+import { PriorityBadge, RiskBadge, SlaBadge, StatusBadge } from './TicketBadges'
 
 export function TicketTable({ tickets, compact = false }: { tickets: TicketSummary[]; compact?: boolean }) {
   const navigate = useNavigate()
+  // Risk scores are only sent to IT staff, and only once a model is trained.
+  const showRisk = !compact && tickets.some((t) => t.sla_risk_score !== null)
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[640px] text-left text-sm">
@@ -19,6 +21,7 @@ export function TicketTable({ tickets, compact = false }: { tickets: TicketSumma
             <th scope="col" className="py-2 pr-3 font-medium">Status</th>
             {!compact && <th scope="col" className="py-2 pr-3 font-medium">Assignee</th>}
             <th scope="col" className="py-2 pr-3 font-medium">SLA</th>
+            {showRisk && <th scope="col" className="py-2 pr-3 font-medium">Breach risk</th>}
             <th scope="col" className="py-2 font-medium">Created</th>
           </tr>
         </thead>
@@ -52,6 +55,7 @@ export function TicketTable({ tickets, compact = false }: { tickets: TicketSumma
               <td className="py-2.5 pr-3">
                 <SlaBadge state={t.sla_state} />
               </td>
+              {showRisk && <td className="py-2.5 pr-3">{t.sla_risk_score !== null ? <RiskBadge score={t.sla_risk_score} /> : <span className="text-xs text-text-subtle">-</span>}</td>}
               <td className="py-2.5 whitespace-nowrap text-text-muted">{relativeTime(t.created_at)}</td>
             </tr>
           ))}

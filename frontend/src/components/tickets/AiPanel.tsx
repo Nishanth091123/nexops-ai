@@ -6,7 +6,7 @@ import { api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { relativeTime } from '../../lib/format'
 import { useToast } from '../../lib/toast'
-import { useAiStatus, VERIFICATION_TEXT, type SolutionSource, type Suggestion } from '../../lib/ai'
+import { SOURCE_LABEL, triageAvailable, useAiStatus, VERIFICATION_TEXT, type SolutionSource, type Suggestion } from '../../lib/ai'
 import type { AssignmentGroup, Category, Priority, Severity, TicketDetail } from '../../lib/types'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
@@ -30,7 +30,9 @@ export function AiPanel({ ticket, onApplied }: { ticket: TicketDetail; onApplied
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
     onError: toast.error,
   })
+  // Solutions need an LLM; triage also works with the trained classifier alone.
   const configured = status.data?.llm_configured ?? false
+  const triage = triageAvailable(status.data)
   const canGenerate = can('ticket.update') && ticket.status !== 'closed'
   const latest = (kind: Suggestion['kind']) => suggestions.data?.find((s) => s.kind === kind)
   const classification = latest('classification')
@@ -42,10 +44,15 @@ export function AiPanel({ ticket, onApplied }: { ticket: TicketDetail; onApplied
         <h2 className="flex items-center gap-2 font-semibold">
           <Sparkles className="size-4 text-ai-soft" /> AI assistance
         </h2>
-        {!configured && status.data && <HonestyLabel kind="not-configured" />}
+        {!configured && !triage && status.data && <HonestyLabel kind="not-configured" />}
       </div>
       {!configured && status.data && (
-        <p className="text-xs text-text-muted">AI triage and solutions need an AI provider. An administrator can set it up under Administration &gt; Integrations.</p>
+        <p className="text-xs text-text-muted">
+          {triage
+            ? 'No LLM is configured: triage comes from the trained text classifier only, and suggested solutions are off. '
+            : 'AI triage and solutions need an AI provider or a trained classifier. '}
+          An administrator can set up an LLM under Administration &gt; Integrations.
+        </p>
       )}
       {suggestions.isLoading ? (
         <LoadingBlock rows={2} />
@@ -56,7 +63,7 @@ export function AiPanel({ ticket, onApplied }: { ticket: TicketDetail; onApplied
           <section className="space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-medium">Triage</h3>
-              {canGenerate && configured && classification?.status !== 'pending' && (
+              {canGenerate && triage && classification?.status !== 'pending' && (
                 <Button size="sm" variant="ghost" disabled={generate.isPending} onClick={() => generate.mutate('classification')}>
                   <RefreshCw className="size-3.5" /> {classification ? 'Re-run' : 'Suggest'}
                 </Button>
@@ -65,7 +72,7 @@ export function AiPanel({ ticket, onApplied }: { ticket: TicketDetail; onApplied
             {classification ? (
               <ClassificationView s={classification} ticket={ticket} canDecide={can('ai.override') && ticket.status !== 'closed'} onDecided={onApplied} />
             ) : (
-              <p className="text-xs text-text-muted">{configured ? 'No triage suggestion yet.' : 'Not available.'}</p>
+              <p className="text-xs text-text-muted">{triage ? 'No triage suggestion yet.' : 'Not available.'}</p>
             )}
           </section>
           <section className="space-y-2 border-t border-border pt-4">
@@ -106,7 +113,8 @@ function useDecide(s: Suggestion, onDone?: () => void) {
 function Meta({ s }: { s: Suggestion }) {
   return (
     <p className="text-[11px] text-text-subtle">
-      {s.model_version ?? 'AI'} · {s.prompt_version} · {relativeTime(s.created_at)}
+      {SOURCE_LABEL[s.source]} · {s.model_version ?? 'AI'}
+      {s.prompt_version ? ` · ${s.prompt_version}` : ''} · {relativeTime(s.created_at)}
     </p>
   )
 }

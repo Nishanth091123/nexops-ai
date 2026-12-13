@@ -95,7 +95,23 @@ export interface Message {
 }
 export interface ConversationDetail extends Conversation { messages: Message[] }
 
-export interface AiStatus { llm_configured: boolean; search_mode: 'hybrid' | 'keyword_only' }
+export interface AiStatus {
+  llm_configured: boolean
+  search_mode: 'hybrid' | 'keyword_only'
+  /** A trained ticket classifier is in production: triage works without an LLM. */
+  ml_classifier: boolean
+  /** A trained SLA-breach model is in production: staff see breach-risk scores. */
+  sla_model: boolean
+}
+
+/** Triage suggestions are possible with an LLM, the trained classifier, or both. */
+export const triageAvailable = (s: AiStatus | undefined): boolean => !!s && (s.llm_configured || s.ml_classifier)
+
+export const SOURCE_LABEL: Record<'llm' | 'ml' | 'combined', string> = {
+  llm: 'LLM',
+  ml: 'Trained classifier',
+  combined: 'LLM + trained classifier',
+}
 
 export function useAiStatus() {
   return useQuery({ queryKey: ['ai-status'], queryFn: () => api.get<AiStatus>('/ai/status'), staleTime: 60_000 })

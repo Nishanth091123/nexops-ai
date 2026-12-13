@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { Activity, AlertTriangle, CheckCircle2, Clock, Download, FolderOpen, Inbox, PlusCircle, Star, Ticket, UserCheck } from 'lucide-react'
+import { Activity, AlertTriangle, BrainCircuit, CheckCircle2, Clock, Download, FolderOpen, Inbox, PlusCircle, Star, Ticket, UserCheck, Workflow } from 'lucide-react'
 import { api, download } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { relativeTime } from '../lib/format'
@@ -15,6 +15,10 @@ import { EmptyState, ErrorState, LoadingBlock, Skeleton } from '../components/ui
 import { KpiCard } from '../components/dashboard/KpiCard'
 import { CategoryChart, TrendChart } from '../components/dashboard/Charts'
 import { TicketTable } from '../components/tickets/TicketTable'
+import { PriorityBadge, RiskBadge } from '../components/tickets/TicketBadges'
+import type { SlaRiskList } from '../lib/predictions'
+import { paramsSummary, RISK, type ApprovalRequest } from '../lib/automation'
+import { Badge } from '../components/ui/Badge'
 import { cn } from '../lib/cn'
 
 type Range = '7d' | '30d' | '90d'
@@ -161,6 +165,13 @@ export function DashboardPage() {
         </Panel>
       </div>
 
+      {(can('analytics.view') || can('automation.request')) && (
+        <div className="grid gap-6 xl:grid-cols-5">
+          {can('analytics.view') && <RiskPanel />}
+          {can('automation.request') && <ApprovalsPanel />}
+        </div>
+      )}
+
       <div className="grid gap-6 xl:grid-cols-5">
         <Panel title="Quick actions" icon={PlusCircle} className="self-start xl:col-span-3">
           <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
@@ -235,5 +246,96 @@ function WorkloadList({ rows }: { rows: WorkloadRow[] }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+function RiskPanel() {
+  const risk = useQuery({
+    queryKey: ['predictions', 'sla-risk', 'dashboard'],
+    queryFn: () => api.get<SlaRiskList>('/predictions/sla-risk', { limit: 6 }),
+    refetchInterval: 60_000,
+  })
+  return (
+    <Panel
+      title="Predicted SLA breaches"
+      icon={BrainCircuit}
+      className="xl:col-span-3"
+      action={risk.data?.model_state === 'ready' ? <HonestyLabel kind="synthetic" /> : undefined}
+    >
+      {risk.isLoading ? (
+        <LoadingBlock rows={4} />
+      ) : risk.isError ? (
+        <ErrorState error={risk.error} onRetry={() => void risk.refetch()} />
+      ) : risk.data?.model_state === 'not_trained' ? (
+        <EmptyState title="No SLA model trained yet">An administrator can train it with make train. Until then no risk scores are shown.</EmptyState>
+      ) : risk.data?.items.length ? (
+        <>
+          <ul className="divide-y divide-border/60">
+            {risk.data.items.map((i) => (
+              <li key={i.ticket.id} className="flex items-center gap-3 py-2 text-sm">
+                <RiskBadge score={i.score} threshold={risk.data.threshold ?? 0.3} />
+                <Link to={`/tickets/${i.ticket.id}`} className="min-w-0 flex-1 hover:underline">
+                  <span className="mr-2 font-mono text-xs text-text-muted">{i.ticket.number}</span>
+                  <span className="line-clamp-1 inline">{i.ticket.title}</span>
+                </Link>
+                <PriorityBadge priority={i.ticket.priority} short />
+                <span className="hidden max-w-48 truncate text-xs text-text-muted md:inline" title={i.top_features.map((f) => f.feature).join(', ')}>
+                  {i.top_features[0]?.feature}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-text-subtle">
+            Probability of missing the resolution SLA from {risk.data.model ? `${risk.data.model.name} v${risk.data.model.version}` : 'the model'}. Re-scored every 5 minutes.
+          </p>
+        </>
+      ) : (
+        <EmptyState title="No open tickets to score" />
+      )}
+    </Panel>
+  )
+}
+
+function ApprovalsPanel() {
+  const { can } = useAuth()
+  const approver = can('automation.approve')
+  const pending = useQuery({
+    queryKey: ['automation', 'requests', 'dashboard', approver],
+    queryFn: () => api.get<Page<ApprovalRequest>>('/automation/requests', { status: 'pending', limit: 5, mine: approver ? undefined : true }),
+    refetchInterval: 30_000,
+  })
+  return (
+    <Panel
+      title={approver ? 'Waiting for approval' : 'My automation requests'}
+      icon={Workflow}
+      className="xl:col-span-2"
+      action={
+        <Link to="/automation" className="text-sm text-primary-soft hover:underline">
+          Open →
+        </Link>
+      }
+    >
+      {pending.isLoading ? (
+        <LoadingBlock rows={3} />
+      ) : pending.isError ? (
+        <ErrorState error={pending.error} onRetry={() => void pending.refetch()} />
+      ) : pending.data?.items.length ? (
+        <ul className="space-y-3">
+          {pending.data.items.map((r) => (
+            <li key={r.id} className="text-sm">
+              <Link to={`/automation/requests/${r.id}`} className="font-medium hover:underline">
+                {r.workflow.name}
+              </Link>{' '}
+              <Badge tone={RISK[r.workflow.risk_level].tone}>{RISK[r.workflow.risk_level].label}</Badge>
+              <p className="truncate text-xs text-text-muted">
+                {paramsSummary(r.params)} · {r.requested_by.full_name} · {relativeTime(r.created_at)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyState title="Nothing pending" />
+      )}
+    </Panel>
   )
 }

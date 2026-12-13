@@ -119,9 +119,9 @@ if (!NO_AI) {
   })
   await eng.screenshot({ path: `${SHOT_DIR}/ticket-ai.png`, fullPage: true })
 } else {
-  await step('engineer: AI panel says not configured', async () => {
+  await step('engineer: AI panel says no LLM (classifier-only triage if a model is trained)', async () => {
     await eng.goto(ticketUrl)
-    await eng.getByText('AI triage and solutions need an AI provider.', { exact: false }).waitFor()
+    await eng.getByText(/AI triage and solutions need an AI provider|No LLM is configured: triage comes from the trained text classifier only/).waitFor()
     if (await eng.getByRole('button', { name: 'Suggest steps' }).count()) throw new Error('generate offered')
   })
 }

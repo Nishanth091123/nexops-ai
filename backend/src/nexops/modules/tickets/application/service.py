@@ -888,7 +888,11 @@ def history(db: Session, p: Principal, ticket_id: uuid.UUID) -> list[TicketHisto
     t = visible_ticket(db, p, ticket_id)
     stmt = select(TicketHistory).where(TicketHistory.ticket_id == t.id)
     if not p.can(INTERNAL):
-        stmt = stmt.where(TicketHistory.event != "internal_note_added")
+        # Internal notes and automation runs (account names, hosts) are for IT staff only.
+        stmt = stmt.where(
+            TicketHistory.event != "internal_note_added",
+            TicketHistory.event.not_like("automation\\_%"),
+        )
     return list(db.scalars(stmt.order_by(TicketHistory.created_at, TicketHistory.id)))
 
 

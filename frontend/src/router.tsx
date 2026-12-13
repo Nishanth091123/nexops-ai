@@ -24,6 +24,12 @@ const DepartmentsPage = lazy(() => import('./pages/admin/DepartmentsPage').then(
 const CategoriesPage = lazy(() => import('./pages/admin/CategoriesPage').then((m) => ({ default: m.CategoriesPage })))
 const SlaPage = lazy(() => import('./pages/admin/SlaPage').then((m) => ({ default: m.SlaPage })))
 const IntegrationsPage = lazy(() => import('./pages/admin/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })))
+const ModelsPage = lazy(() => import('./pages/admin/ModelsPage').then((m) => ({ default: m.ModelsPage })))
+const AutomationLayout = lazy(() => import('./pages/automation/AutomationPages').then((m) => ({ default: m.AutomationLayout })))
+const RequestsPage = lazy(() => import('./pages/automation/AutomationPages').then((m) => ({ default: m.RequestsPage })))
+const EnvironmentPage = lazy(() => import('./pages/automation/AutomationPages').then((m) => ({ default: m.EnvironmentPage })))
+const NewRequestPage = lazy(() => import('./pages/automation/NewRequestPage').then((m) => ({ default: m.NewRequestPage })))
+const RequestDetailPage = lazy(() => import('./pages/automation/RequestDetailPage').then((m) => ({ default: m.RequestDetailPage })))
 const AuditPage = lazy(() => import('./pages/admin/AuditPage').then((m) => ({ default: m.AuditPage })))
 
 export const router = createBrowserRouter([
@@ -50,6 +56,16 @@ export const router = createBrowserRouter([
       { path: 'kb/:id/edit', element: <RequirePermission permission="kb.write"><ArticleEditorPage /></RequirePermission> },
       { path: 'copilot', element: <RequirePermission permission="copilot.use"><CopilotPage /></RequirePermission> },
       { path: 'copilot/:id', element: <RequirePermission permission="copilot.use"><CopilotPage /></RequirePermission> },
+      {
+        path: 'automation',
+        element: <RequirePermission permission="automation.request"><AutomationLayout /></RequirePermission>,
+        children: [
+          { index: true, element: <RequestsPage /> },
+          { path: 'new', element: <NewRequestPage /> },
+          { path: 'environment', element: <EnvironmentPage /> },
+          { path: 'requests/:id', element: <RequestDetailPage /> },
+        ],
+      },
       { path: 'profile', element: <ProfilePage /> },
       {
         path: 'admin',
@@ -61,6 +77,7 @@ export const router = createBrowserRouter([
           { path: 'categories', element: <RequirePermission permission="category.manage"><CategoriesPage /></RequirePermission> },
           { path: 'sla', element: <RequirePermission permission="sla.configure"><SlaPage /></RequirePermission> },
           { path: 'integrations', element: <RequirePermission permission="settings.manage"><IntegrationsPage /></RequirePermission> },
+          { path: 'models', element: <RequirePermission permission="ai.configure"><ModelsPage /></RequirePermission> },
           { path: 'audit', element: <RequirePermission permission="audit.read"><AuditPage /></RequirePermission> },
         ],
       },

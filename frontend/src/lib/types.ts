@@ -73,9 +73,13 @@ export interface TicketDetail extends TicketSummary {
   escalation_level: number
   rating: number | null
   department: CategoryRef | null
+  /** SLA-breach prediction from the trained model (IT staff only; null when not scored). */
+  sla_risk?: SlaRisk | null
   comments: Comment[]
   attachments: Attachment[]
 }
+export interface SlaFeature { feature: string; contribution: number }
+export interface SlaRisk { score: number; label: 'at_risk' | 'ok'; top_features: SlaFeature[]; model_version: string; scored_at: string }
 export interface Page<T> { items: T[]; next_cursor: string | null }
 export interface HistoryEntry {
   event: string

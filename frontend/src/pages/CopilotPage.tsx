@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, MessageSquarePlus, Search, Send, ThumbsDown, ThumbsUp, TicketPlus, UserRound } from 'lucide-react'
@@ -18,6 +18,8 @@ import {
   type Message,
 } from '../lib/ai'
 import type { TicketDetail } from '../lib/types'
+import type { ActionProposal } from '../lib/automation'
+import { ProposalCard } from '../components/automation/ProposalCard'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Badge, HonestyLabel } from '../components/ui/Badge'
@@ -35,6 +37,9 @@ export function CopilotPage() {
   const status = useAiStatus()
   const conversations = useQuery({ queryKey: ['copilot-conversations'], queryFn: () => api.get<Conversation[]>('/copilot/conversations') })
   const startNew = () => void navigate('/copilot')
+  // Action proposals arrive in the stream and are kept for this visit only (here, so they survive
+  // the switch from "new" to the saved conversation). Each is tied to its answer; none runs by itself.
+  const [proposals, setProposals] = useState<Record<string, ActionProposal>>({})
 
   if (status.data && !status.data.llm_configured) return <NotConfigured />
   return (
@@ -64,7 +69,7 @@ export function CopilotPage() {
           <p className="text-sm text-text-muted">No conversations yet.</p>
         )}
       </Card>
-      <Chat key={id ?? 'new'} conversationId={id ?? null} onCreated={(cid) => { void queryClient.invalidateQueries({ queryKey: ['copilot-conversations'] }); void navigate(`/copilot/${cid}`, { replace: true }) }} />
+      <Chat key={id ?? 'new'} conversationId={id ?? null} proposals={proposals} setProposals={setProposals} onCreated={(cid) => { void queryClient.invalidateQueries({ queryKey: ['copilot-conversations'] }); void navigate(`/copilot/${cid}`, { replace: true }) }} />
     </div>
   )
 }
@@ -105,7 +110,17 @@ function NotConfigured() {
   )
 }
 
-function Chat({ conversationId, onCreated }: { conversationId: string | null; onCreated: (id: string) => void }) {
+function Chat({
+  conversationId,
+  onCreated,
+  proposals,
+  setProposals,
+}: {
+  conversationId: string | null
+  onCreated: (id: string) => void
+  proposals: Record<string, ActionProposal>
+  setProposals: Dispatch<SetStateAction<Record<string, ActionProposal>>>
+}) {
   const { can } = useAuth()
   const toast = useToast()
   const navigate = useNavigate()
@@ -147,7 +162,12 @@ function Chat({ conversationId, onCreated }: { conversationId: string | null; on
       await streamCopilot(
         cid,
         content,
-        ({ event, data }) =>
+        ({ event, data }) => {
+          if (event === 'action_proposal') {
+            const proposal = data as unknown as ActionProposal
+            setProposals((all) => ({ ...all, [proposal.message_id]: proposal }))
+            return
+          }
           setPending((p) => {
             if (!p) return p
             if (event === 'step') return { ...p, steps: [...p.steps, String(data.label)] }
@@ -155,7 +175,8 @@ function Chat({ conversationId, onCreated }: { conversationId: string | null; on
             if (event === 'citation') return { ...p, citations: [...p.citations, data as unknown as Citation] }
             if (event === 'error') return { ...p, error: String(data.message) }
             return p
-          }),
+          })
+        },
         abort.current.signal,
       )
       await queryClient.invalidateQueries({ queryKey: ['copilot-conversation', cid] })
@@ -203,7 +224,15 @@ function Chat({ conversationId, onCreated }: { conversationId: string | null; on
             </span>
           </EmptyState>
         ) : (
-          messages.map((m) => <MessageView key={m.id} message={m} conversationId={conversationId!} />)
+          messages.map((m) => (
+            <MessageView
+              key={m.id}
+              message={m}
+              conversationId={conversationId!}
+              proposal={proposals[m.id]}
+              onDismiss={() => setProposals(({ [m.id]: _gone, ...rest }) => rest)}
+            />
+          ))
         )}
         {pending && (
           <>
@@ -296,7 +325,17 @@ function AnswerText({ text, citations }: { text: string; citations: Citation[] }
   )
 }
 
-function MessageView({ message: m, conversationId }: { message: Message; conversationId: string }) {
+function MessageView({
+  message: m,
+  conversationId,
+  proposal,
+  onDismiss,
+}: {
+  message: Message
+  conversationId: string
+  proposal?: ActionProposal
+  onDismiss: () => void
+}) {
   const toast = useToast()
   const queryClient = useQueryClient()
   const feedback = useMutation({
@@ -333,6 +372,7 @@ function MessageView({ message: m, conversationId }: { message: Message; convers
             ))}
           </ol>
         )}
+        {proposal && <ProposalCard proposal={proposal} onDismiss={onDismiss} />}
         <div className="flex items-center gap-1 text-xs text-text-muted">
           <span className="mr-1">Helpful?</span>
           <button aria-label="Helpful" aria-pressed={m.feedback === 1} disabled={feedback.isPending} onClick={() => feedback.mutate(1)} className="rounded-control p-1 hover:bg-surface-2">

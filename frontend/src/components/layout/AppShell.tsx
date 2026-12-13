@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, Bot, ChevronDown, LayoutDashboard, LogOut, Menu, Search, ShieldCheck, Ticket, UserCircle2, X } from 'lucide-react'
+import { BookOpen, Bot, ChevronDown, LayoutDashboard, LogOut, Menu, Search, ShieldCheck, Ticket, UserCircle2, Workflow, X } from 'lucide-react'
 import { useAuth } from '../../lib/auth'
 import { useLiveUpdates } from '../../lib/live'
 import { initials } from '../../lib/format'
@@ -19,6 +19,7 @@ const NAV: NavItem[] = [
   { to: '/tickets', label: 'Tickets', icon: Ticket, permission: ['ticket.read.own', 'ticket.read.all'] },
   { to: '/copilot', label: 'AI Copilot', icon: Bot, permission: ['copilot.use'] },
   { to: '/kb', label: 'Knowledge base', icon: BookOpen, permission: ['kb.read'] },
+  { to: '/automation', label: 'Automation', icon: Workflow, permission: ['automation.request'] },
   { to: '/admin', label: 'Administration', icon: ShieldCheck, permission: ADMIN_PERMISSIONS },
   { to: '/profile', label: 'Profile & security', icon: UserCircle2 },
 ]

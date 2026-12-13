@@ -249,6 +249,8 @@ def test_unlock_needs_another_persons_approval(login: Callable[..., Session]) ->
     assert_error(admin.post(f"/automation/requests/{req['id']}/approve", json={}), 409)
     history = [h["event"] for h in eng.get(f"/tickets/{ticket['id']}/history").json()]
     assert {"automation_requested", "automation_approved", "automation_executed"} <= set(history)
+    own = [h["event"] for h in emp.get(f"/tickets/{ticket['id']}/history").json()]
+    assert own and not any(e.startswith("automation_") for e in own)
     audit = admin.get("/audit-logs", params={"action": "automation.", "limit": 100}).json()
     actions = {a["action"] for a in audit["items"]}
     assert {"automation.requested", "automation.approved", "automation.executed"} <= actions

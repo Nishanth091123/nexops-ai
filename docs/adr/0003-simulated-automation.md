@@ -13,3 +13,18 @@ Safe, honest demo of the full approval flow. Adding a real integration means imp
 
 ## Alternatives considered
 Running real scripts (unsafe); mocking success silently (dishonest).
+
+## Implementation notes (Day 5, 2026-12-13)
+- The catalogue lives in code (`services/workflow_automation/catalogue.py`): 7 workflows, each with a
+  pydantic parameter model (`extra="forbid"`), a risk level and fixed, idempotent steps. Targets are
+  checked against the simulated environment when the request is made.
+- Read-only workflows (check account status) are approved automatically and marked `auto_approved`;
+  everything else needs a recorded approval by someone other than the requester (CHECK constraint
+  `no_self_approval`). High-risk workflows need `automation.configure`.
+- The simulated environment is three tables (`sim_accounts`, `sim_hosts`, `sim_printers`); accounts
+  mirror platform users, hosts and printers are fictional. Admins can reset it.
+- Copilot proposals: the model only names a catalogue key and target ids (accounts are listed to
+  the model as opaque ids because emails are redacted); the server validates them and the user must
+  submit the request.
+- Not built yet: the real-adapter interface that would report *Not configured*. Today the only
+  target is the simulated environment, which the integration status says plainly.

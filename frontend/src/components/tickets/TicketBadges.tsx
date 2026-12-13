@@ -26,3 +26,14 @@ export function StatusBadge({ status }: { status: TicketStatus }) {
 export function SlaBadge({ state }: { state: SlaState }) {
   return <Badge tone={SLA_TONE[state]}>{SLA_LABEL[state]}</Badge>
 }
+
+/** Predicted SLA-breach probability from the trained model (shown to IT staff only). */
+export function RiskBadge({ score, threshold = 0.3 }: { score: number; threshold?: number }) {
+  const pct = Math.round(score * 100)
+  const tone: BadgeTone = score >= Math.max(threshold * 2, 0.6) ? 'danger' : score >= threshold ? 'warning' : 'neutral'
+  return (
+    <Badge tone={tone}>
+      <span title="Predicted probability of missing the resolution SLA (ML model trained on synthetic tickets)">{pct < 1 ? '<1' : pct}% risk</span>
+    </Badge>
+  )
+}

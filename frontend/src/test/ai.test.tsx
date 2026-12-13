@@ -83,7 +83,7 @@ const copilotRoutes = [
 
 describe('Copilot', () => {
   it('is switched off with a knowledge-base fallback when no AI provider is configured', async () => {
-    api({ 'GET /ai/status': () => json({ llm_configured: false, search_mode: 'keyword_only' }), 'GET /copilot/conversations': () => json([]) })
+    api({ 'GET /ai/status': () => json({ llm_configured: false, search_mode: 'keyword_only', ml_classifier: false, sla_model: false }), 'GET /copilot/conversations': () => json([]) })
     renderAt('/copilot', copilotRoutes)
     expect(await screen.findByText('The Copilot needs an AI provider.')).toBeInTheDocument()
     expect(screen.getByRole('search')).toBeInTheDocument()
@@ -103,7 +103,7 @@ describe('Copilot', () => {
       `event: done\ndata: ${JSON.stringify({ message: answer, search_mode: 'keyword_only' })}\n\n`,
     ]
     const calls = api({
-      'GET /ai/status': () => json({ llm_configured: true, search_mode: 'keyword_only' }),
+      'GET /ai/status': () => json({ llm_configured: true, search_mode: 'keyword_only', ml_classifier: false, sla_model: false }),
       'GET /copilot/conversations': () => json(done ? [{ id: 'c1', title: 'VPN drops', ticket_id: null, created_at: '', updated_at: '2026-12-13T10:00:00Z' }] : []),
       'POST /copilot/conversations': () => json({ id: 'c1', title: null, ticket_id: null, created_at: '', updated_at: '' }, 201),
       'POST /copilot/conversations/c1/messages': () => {
@@ -152,7 +152,7 @@ describe('ticket AI panel', () => {
     let decided = false
     const calls = api({
       'POST /auth/refresh': () => json(session),
-      'GET /ai/status': () => json({ llm_configured: true, search_mode: 'keyword_only' }),
+      'GET /ai/status': () => json({ llm_configured: true, search_mode: 'keyword_only', ml_classifier: false, sla_model: false }),
       'GET /tickets/t1/suggestions': () => json([decided ? { ...suggestion, status: 'accepted' } : suggestion]),
       'GET /ticket-categories': () => json([]),
       'GET /assignment-groups': () => json([]),

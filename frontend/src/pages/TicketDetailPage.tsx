@@ -1,13 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Download, Link2, Lock, Paperclip, Send, Star } from 'lucide-react'
+import { ArrowLeft, Download, Link2, Lock, Paperclip, Send, Star, Workflow } from 'lucide-react'
 import { api, download, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { dateTime, fileSize, relativeTime, STATUS_LABEL } from '../lib/format'
 import { OPEN_STATUSES, statusMenuOptions } from '../lib/tickets'
 import { useToast } from '../lib/toast'
-import type { AssignmentGroup, Category, HistoryEntry, Page, TicketDetail, TicketSummary } from '../lib/types'
+import type { AssignmentGroup, Category, HistoryEntry, Page, SlaRisk, TicketDetail, TicketSummary } from '../lib/types'
 import { cn } from '../lib/cn'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -15,7 +15,7 @@ import { Badge, HonestyLabel } from '../components/ui/Badge'
 import { Dialog } from '../components/ui/Dialog'
 import { Field, Input, Select, Textarea } from '../components/ui/Field'
 import { EmptyState, ErrorState, LoadingBlock, Spinner } from '../components/ui/States'
-import { PriorityBadge, SlaBadge, StatusBadge } from '../components/tickets/TicketBadges'
+import { PriorityBadge, RiskBadge, SlaBadge, StatusBadge } from '../components/tickets/TicketBadges'
 import { AiPanel } from '../components/tickets/AiPanel'
 
 type DialogKind = 'assign' | 'edit' | 'escalate' | 'resolve' | 'reopen' | 'rate' | 'link' | null
@@ -123,6 +123,11 @@ export function TicketDetailPage() {
               Edit
             </Button>
           )}
+          {can('automation.request') && t.status !== 'closed' && (
+            <Button variant="secondary" onClick={() => void navigate(`/automation/new?ticket=${t.id}`)}>
+              <Workflow className="size-4" /> Automate
+            </Button>
+          )}
           {canEscalate && (
             <Button variant="secondary" onClick={() => setDialog('escalate')}>
               Escalate
@@ -177,6 +182,7 @@ export function TicketDetailPage() {
         </div>
 
         <div className="space-y-5">
+          {t.sla_risk && <SlaRiskCard risk={t.sla_risk} />}
           {can('ticket.read.all') && <AiPanel ticket={t} onApplied={() => refresh()} />}
           <Card className="rounded-panel">
             <h2 className="mb-2 font-semibold">Details</h2>
@@ -312,6 +318,11 @@ const EVENT_LABEL: Record<string, string> = {
   attachment_added: 'attached a file',
   rated: 'rated the support',
   linked: 'linked a ticket',
+  automation_requested: 'requested an automation:',
+  automation_approved: 'approved an automation:',
+  automation_rejected: 'rejected an automation:',
+  automation_cancelled: 'cancelled an automation:',
+  automation_executed: 'ran an automation:',
 }
 
 function History({ ticketId }: { ticketId: string }) {
@@ -337,6 +348,7 @@ function History({ ticketId }: { ticketId: string }) {
             </span>
           )}
           {h.event === 'field_changed' && !['priority', 'severity', 'title'].includes(h.field ?? '') && <span> {h.field}</span>}
+          {h.event.startsWith('automation_') && <span> {h.new_value}</span>}
           <span className="block text-xs text-text-subtle">{dateTime(h.created_at)}</span>
         </li>
       ))}
@@ -684,5 +696,40 @@ function LinkDialog({ open, ticket, onClose, onLinked }: { open: boolean; ticket
         )}
       </Field>
     </Dialog>
+  )
+}
+
+/** SLA-breach prediction with the features that pushed it up or down (staff only). */
+function SlaRiskCard({ risk }: { risk: SlaRisk }) {
+  const max = Math.max(...risk.top_features.map((f) => Math.abs(f.contribution)), 0.01)
+  return (
+    <Card className="space-y-3 rounded-panel" data-testid="sla-risk">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-semibold">SLA breach risk</h2>
+        <RiskBadge score={risk.score} />
+      </div>
+      <p className="text-xs text-text-muted">
+        {risk.label === 'at_risk' ? 'Likely to miss its resolution target unless it moves soon.' : 'On track by the model\'s estimate.'} Prediction from {risk.model_version}, trained
+        on synthetic tickets; updated {relativeTime(risk.scored_at)}.
+      </p>
+      {risk.top_features.length > 0 && (
+        <ul className="space-y-1.5">
+          {risk.top_features.map((f) => (
+            <li key={f.feature} className="text-xs">
+              <div className="flex justify-between gap-2">
+                <span>{f.feature}</span>
+                <span className={f.contribution > 0 ? 'text-danger-soft' : 'text-success'}>{f.contribution > 0 ? 'raises risk' : 'lowers risk'}</span>
+              </div>
+              <div className="mt-0.5 h-1.5 rounded-full bg-surface-2">
+                <div
+                  className={f.contribution > 0 ? 'h-1.5 rounded-full bg-danger/70' : 'h-1.5 rounded-full bg-success/70'}
+                  style={{ width: `${Math.round((Math.abs(f.contribution) / max) * 100)}%` }}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   )
 }
