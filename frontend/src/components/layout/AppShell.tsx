@@ -1,11 +1,12 @@
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, LayoutDashboard, LogOut, Menu, Search, Ticket, UserCircle2, X } from 'lucide-react'
+import { ChevronDown, LayoutDashboard, LogOut, Menu, Search, ShieldCheck, Ticket, UserCircle2, X } from 'lucide-react'
 import { useAuth } from '../../lib/auth'
 import { useLiveUpdates } from '../../lib/live'
 import { initials } from '../../lib/format'
 import { cn } from '../../lib/cn'
+import { ADMIN_PERMISSIONS, ROLE_LABEL } from '../../lib/admin'
 import { Logo } from './Logo'
 import { NotificationBell } from './NotificationBell'
 import { LoadingBlock } from '../ui/States'
@@ -16,10 +17,9 @@ interface NavItem { to: string; label: string; icon: typeof Ticket; permission?:
 const NAV: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, permission: ['dashboard.view'] },
   { to: '/tickets', label: 'Tickets', icon: Ticket, permission: ['ticket.read.own', 'ticket.read.all'] },
+  { to: '/admin', label: 'Administration', icon: ShieldCheck, permission: ADMIN_PERMISSIONS },
   { to: '/profile', label: 'Profile & security', icon: UserCircle2 },
 ]
-
-const ROLE_LABEL: Record<string, string> = { it_admin: 'IT Administrator', it_engineer: 'IT Engineer', employee: 'Employee' }
 
 function SystemStatus() {
   const { data, isError } = useQuery({

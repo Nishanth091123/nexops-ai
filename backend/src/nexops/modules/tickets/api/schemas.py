@@ -150,13 +150,18 @@ class LinkRequest(BaseModel):
     link_type: Literal["duplicate_of", "related_to", "caused_by"]
 
 
+class SubcategoryOut(CategoryRef):
+    is_active: bool = True
+    default_group_id: uuid.UUID | None = None
+
+
 class CategoryOut(BaseModel):
     id: uuid.UUID
     name: str
     description: str | None
     is_active: bool
     default_group_id: uuid.UUID | None
-    subcategories: list[CategoryRef]
+    subcategories: list[SubcategoryOut]
 
 
 class AssignmentGroupOut(BaseModel):

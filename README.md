@@ -3,8 +3,8 @@
 An AI-assisted IT Service Management platform: ticketing with SLAs, AI triage, a
 knowledge-base Copilot with citations, SLA-breach prediction, and approval-gated automation.
 
-> **Status: in development (Day 2 of 7).** Sign-in, roles, the full ticket lifecycle with SLAs,
-> notifications, audit log, and a live dashboard work end to end, with the core screens. AI triage,
+> **Status: in development (Day 3 of 7).** Sign-in, roles, the full ticket lifecycle with SLAs,
+> notifications, audit log, a live dashboard and the administration area work end to end. AI triage,
 > the Copilot, ML models and automation are not built yet and are not shown in the app.
 > See [What works today](#what-works-today).
 
@@ -45,9 +45,9 @@ and a React + TypeScript frontend. Details: [overview](docs/architecture/overvie
 | Dashboard API (KPIs vs previous period, trends, categories, workload, activity) and CSV export (formula-injection safe) | Done, tested; values computed live from the database |
 | Admin API: users, roles, departments, categories, SLA policies, integration status | Done, tested |
 | Screens: sign-in, forgot/reset password, accept invitation, dashboard, ticket list, new ticket, ticket detail, profile & sessions | Done, tested in a real browser against the seeded API |
+| Administration screens: users and invitations, roles and permissions, departments, categories, SLA policies, integration status with live test, audit log with change diff | Done, tested in a real browser (`e2e/smoke`) |
 | Synthetic ticket generator and demo seed (labelled `is_synthetic`, *Synthetic data* badge) | Done, tested |
 | Health/readiness API, Docker images, Compose stack, CI | Done |
-| Admin screens (users, SLA, categories, audit viewer) | Planned: Day 3 (API exists) |
 | LLM gateway, AI triage, KB ingestion, RAG Copilot | Planned: Day 4 |
 | ML models (classifier, SLA-breach), approval-gated automation | Planned: Day 5 |
 | Security hardening, end-to-end tests | Planned: Day 6 |
@@ -58,10 +58,12 @@ Fields reserved for later days are returned as `null` and never filled with made
 report *Not configured* with setup steps on `GET /api/v1/admin/integrations`.
 
 ## Screenshots
-Taken by the automated browser check against the seeded demo database (synthetic data):
-[dashboard](docs/screenshots/dashboard.png), [ticket queue](docs/screenshots/tickets.png),
-[resolved ticket with history](docs/screenshots/ticket-resolved.png), [profile & sessions](docs/screenshots/profile.png),
-[employee view](docs/screenshots/employee-tickets.png).
+Taken against the seeded demo database (synthetic data): [dashboard](docs/screenshots/dashboard.png),
+[ticket queue](docs/screenshots/tickets.png), [profile & sessions](docs/screenshots/profile.png),
+admin [users](docs/screenshots/admin-users.png), [roles](docs/screenshots/admin-roles.png),
+[categories](docs/screenshots/admin-categories.png), [SLA](docs/screenshots/admin-sla.png),
+[integrations](docs/screenshots/admin-integrations.png), [audit log](docs/screenshots/admin-audit.png).
+Browser smoke checks live in [e2e/smoke](e2e/smoke/README.md).
 
 ## Run locally
 Requirements: Docker, Python 3.12 with [uv](https://docs.astral.sh/uv/), Node 22.

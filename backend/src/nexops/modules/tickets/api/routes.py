@@ -19,7 +19,6 @@ from nexops.modules.tickets.api.schemas import (
     AssignRequest,
     AttachmentOut,
     CategoryOut,
-    CategoryRef,
     CommentCreate,
     CommentOut,
     HistoryEntry,
@@ -28,6 +27,7 @@ from nexops.modules.tickets.api.schemas import (
     ReasonRequest,
     RelatedTicket,
     ResolveRequest,
+    SubcategoryOut,
     TicketCreate,
     TicketDetail,
     TicketPage,
@@ -295,10 +295,14 @@ def category_tree(
             .order_by(TicketCategory.name)
         )
     )
-    children: dict[uuid.UUID, list[CategoryRef]] = {}
+    children: dict[uuid.UUID, list[SubcategoryOut]] = {}
     for c in rows:
         if c.parent_id and (c.is_active or include_inactive):
-            children.setdefault(c.parent_id, []).append(CategoryRef(id=c.id, name=c.name))
+            children.setdefault(c.parent_id, []).append(
+                SubcategoryOut(
+                    id=c.id, name=c.name, is_active=c.is_active, default_group_id=c.default_group_id
+                )
+            )
     return [
         CategoryOut(
             id=c.id,

@@ -5,7 +5,7 @@ import { ApiError } from './api'
 
 type Tone = 'success' | 'error'
 interface Toast { id: number; tone: Tone; message: string }
-interface ToastApi { success: (message: string) => void; error: (err: unknown) => void }
+interface ToastApi { success: (message: string) => void; error: (err: unknown) => void; failure: (message: string) => void }
 
 const ToastContext = createContext<ToastApi | null>(null)
 
@@ -22,12 +22,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([])
   const push = useCallback((tone: Tone, message: string) => {
     const id = Date.now() + Math.random()
-    setToasts((t) => [...t, { id, tone, message }])
+    setToasts((t) => [...t, { id, tone, message }].slice(-3))
     window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 6000)
   }, [])
   const value: ToastApi = {
     success: useCallback((m: string) => push('success', m), [push]),
     error: useCallback((e: unknown) => push('error', errorMessage(e)), [push]),
+    // For messages the app wrote itself (errorMessage hides unknown errors on purpose).
+    failure: useCallback((m: string) => push('error', m), [push]),
   }
   return (
     <ToastContext.Provider value={value}>

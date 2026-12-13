@@ -13,6 +13,15 @@ const TicketDetailPage = lazy(() => import('./pages/TicketDetailPage').then((m) 
 const NewTicketPage = lazy(() => import('./pages/NewTicketPage').then((m) => ({ default: m.NewTicketPage })))
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })))
 const DesignSystemPage = lazy(() => import('./pages/DesignSystemPage').then((m) => ({ default: m.DesignSystemPage })))
+const AdminLayout = lazy(() => import('./pages/admin/AdminLayout').then((m) => ({ default: m.AdminLayout })))
+const UsersPage = lazy(() => import('./pages/admin/UsersPage').then((m) => ({ default: m.UsersPage })))
+const RolesPage = lazy(() => import('./pages/admin/RolesPage').then((m) => ({ default: m.RolesPage })))
+const DepartmentsPage = lazy(() => import('./pages/admin/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })))
+const CategoriesPage = lazy(() => import('./pages/admin/CategoriesPage').then((m) => ({ default: m.CategoriesPage })))
+const SlaPage = lazy(() => import('./pages/admin/SlaPage').then((m) => ({ default: m.SlaPage })))
+const IntegrationsPage = lazy(() => import('./pages/admin/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })))
+const AuditPage = lazy(() => import('./pages/admin/AuditPage').then((m) => ({ default: m.AuditPage })))
+
 export const router = createBrowserRouter([
   { path: '/login', element: <PublicOnly><LoginPage /></PublicOnly> },
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
@@ -32,6 +41,19 @@ export const router = createBrowserRouter([
       { path: 'tickets/new', element: <NewTicketPage /> },
       { path: 'tickets/:id', element: <TicketDetailPage /> },
       { path: 'profile', element: <ProfilePage /> },
+      {
+        path: 'admin',
+        element: <AdminLayout />,
+        children: [
+          { path: 'users', element: <RequirePermission permission="user.manage"><UsersPage /></RequirePermission> },
+          { path: 'roles', element: <RequirePermission permission="role.manage"><RolesPage /></RequirePermission> },
+          { path: 'departments', element: <RequirePermission permission="department.manage"><DepartmentsPage /></RequirePermission> },
+          { path: 'categories', element: <RequirePermission permission="category.manage"><CategoriesPage /></RequirePermission> },
+          { path: 'sla', element: <RequirePermission permission="sla.configure"><SlaPage /></RequirePermission> },
+          { path: 'integrations', element: <RequirePermission permission="settings.manage"><IntegrationsPage /></RequirePermission> },
+          { path: 'audit', element: <RequirePermission permission="audit.read"><AuditPage /></RequirePermission> },
+        ],
+      },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

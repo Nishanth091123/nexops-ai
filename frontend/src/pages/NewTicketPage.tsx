@@ -38,7 +38,7 @@ export function NewTicketPage() {
     defaultValues: { title: '', description: '', category_id: '', subcategory_id: '', priority: '' },
   })
   const categoryId = useWatch({ control, name: 'category_id' })
-  const subcategories = categories.data?.find((c) => c.id === categoryId)?.subcategories ?? []
+  const subcategories = categories.data?.find((c) => c.id === categoryId)?.subcategories.filter((sc) => sc.is_active) ?? []
 
   const onSubmit = handleSubmit(async (v) => {
     setError(null)
@@ -66,7 +66,7 @@ export function NewTicketPage() {
         }
       }
       void queryClient.invalidateQueries({ queryKey: ['tickets'] })
-      if (failed.length) toast.error(new Error(`Ticket created, but some files were not attached. ${failed.join(' ')}`))
+      if (failed.length) toast.failure(`Ticket created, but some files were not attached. ${failed.join(' ')}`)
       else toast.success(`Ticket ${ticket.number} created.`)
       void navigate(`/tickets/${ticket.id}`)
     } catch (err) {
@@ -97,7 +97,7 @@ export function NewTicketPage() {
               {(p) => (
                 <Select {...p} {...register('category_id', { onChange: () => setValue('subcategory_id', '') })}>
                   <option value="">Not sure</option>
-                  {categories.data?.map((c) => (
+                  {categories.data?.filter((c) => c.is_active).map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
                     </option>

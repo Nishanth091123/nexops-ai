@@ -92,8 +92,9 @@ export interface Category {
   description: string | null
   is_active: boolean
   default_group_id: string | null
-  subcategories: CategoryRef[]
+  subcategories: Subcategory[]
 }
+export interface Subcategory extends CategoryRef { is_active: boolean; default_group_id: string | null }
 export interface AssignmentGroup { id: string; name: string; members: UserRef[] }
 
 export interface Kpi { value: number | null; previous: number | null; unit: 'count' | 'percent' | 'hours' | 'score' }
@@ -135,4 +136,29 @@ export interface SessionInfo {
   created_at: string
   last_used_at: string | null
   current: boolean
+}
+
+// Administration
+export interface Role { id: string; key: string; name: string; description: string | null; is_system: boolean; permissions: string[] }
+export interface PermissionInfo { code: string; description: string }
+export interface SlaPolicy { priority: Priority; response_minutes: number; resolution_minutes: number }
+export interface IntegrationStatus {
+  key: string
+  name: string
+  status: 'configured' | 'not_configured' | 'error' | 'disabled'
+  detail: string | null
+  last_checked_at: string | null
+}
+export interface AuditEntry {
+  id: string
+  actor: UserRef | null
+  actor_type: 'user' | 'ai' | 'system'
+  action: string
+  entity_type: string
+  entity_id: string | null
+  before: Record<string, unknown> | null
+  after: Record<string, unknown> | null
+  ip_address: string | null
+  request_id: string | null
+  created_at: string
 }

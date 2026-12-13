@@ -493,7 +493,7 @@ function EditDialog({ open, ticket, onClose, onSave, busy }: { open: boolean; ti
   const [severity, setSeverity] = useState(ticket.severity)
   const [categoryId, setCategoryId] = useState(ticket.category?.id ?? '')
   const [subId, setSubId] = useState(ticket.subcategory?.id ?? '')
-  const subs = categories.data?.find((c) => c.id === categoryId)?.subcategories ?? []
+  const subs = categories.data?.find((c) => c.id === categoryId)?.subcategories.filter((sc) => sc.is_active || sc.id === ticket.subcategory?.id) ?? []
   const save = () => {
     const body: Record<string, unknown> = {}
     if (priority !== ticket.priority) body.priority = priority
@@ -547,7 +547,7 @@ function EditDialog({ open, ticket, onClose, onSave, busy }: { open: boolean; ti
           {(p) => (
             <Select {...p} value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setSubId('') }}>
               <option value="">Uncategorised</option>
-              {categories.data?.map((c) => (
+              {categories.data?.filter((c) => c.is_active || c.id === ticket.category?.id).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>

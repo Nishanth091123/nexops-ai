@@ -143,7 +143,12 @@ def test_category_admin(login: Callable[..., Session]) -> None:
         json={"name": "Docking station", "is_active": False},
     )
     assert off.status_code == 200 and off.json()["is_active"] is False
+    # Admins still see the inactive subcategory, flagged, so they can turn it back on.
+    admin_hw = next(c for c in admin.get("/ticket-categories").json() if c["id"] == hw["id"])
+    dock = next(s for s in admin_hw["subcategories"] if s["name"] == "Docking station")
+    assert dock["is_active"] is False
     emp_view = login(EMPLOYEE).get("/ticket-categories").json()
+    assert all(s["is_active"] for c in emp_view for s in c["subcategories"])
     assert "Docking station" not in [s["name"] for c in emp_view for s in c["subcategories"]]
 
 

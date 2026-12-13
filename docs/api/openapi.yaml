@@ -1879,7 +1879,15 @@ components:
         description: { type: [string, "null"] }
         is_active: { type: boolean }
         default_group_id: { type: [string, "null"], format: uuid }
-        subcategories: { type: array, items: { $ref: "#/components/schemas/CategoryRef" } }
+        subcategories: { type: array, items: { $ref: "#/components/schemas/Subcategory" } }
+    Subcategory:
+      type: object
+      required: [id, name, is_active]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        is_active: { type: boolean }
+        default_group_id: { type: [string, "null"], format: uuid }
     CategoryInput:
       type: object
       required: [name]
