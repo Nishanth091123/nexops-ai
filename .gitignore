@@ -16,3 +16,5 @@ mlruns/
 *.log
 .DS_Store
 dump.rdb
+test-results/
+playwright-report/

@@ -13,6 +13,7 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError as DBAPIDataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from nexops.core.context import current_request_id
@@ -153,6 +154,16 @@ def install_error_handlers(app: FastAPI) -> None:
         message = exc.detail if isinstance(exc.detail, str) else code.replace("_", " ")
         return JSONResponse(
             error_body(code, message), status_code=exc.status_code, headers=exc.headers
+        )
+
+    @app.exception_handler(DBAPIDataError)
+    async def _bad_data(request: Request, exc: DBAPIDataError) -> JSONResponse:
+        # Input the database cannot store (NUL bytes, out-of-range numbers): the client's fault,
+        # answered without SQL details. Logged so real bugs still show up.
+        log.warning("db_data_error", path=request.url.path, error_type=type(exc.orig).__name__)
+        return JSONResponse(
+            error_body("validation_error", "The request contains values that are not allowed."),
+            status_code=422,
         )
 
     @app.exception_handler(Exception)

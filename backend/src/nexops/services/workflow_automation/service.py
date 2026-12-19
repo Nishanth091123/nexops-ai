@@ -26,6 +26,7 @@ from nexops.ai_platform.models import AiConversation, AiMessage
 from nexops.api.deps import Principal
 from nexops.core.config import get_settings
 from nexops.core.errors import Conflict, Forbidden, NotFound, ValidationFailed
+from nexops.core.invariants import present
 from nexops.modules.audit.application.service import record as audit
 from nexops.modules.notifications.application.service import notify
 from nexops.modules.tickets.application.service import _users_with_permission
@@ -255,7 +256,7 @@ def _pending(
     if req is None or req.tenant_id != p.tenant_id:
         raise NotFound("Request not found.")
     wf = db.get(AutomationWorkflow, req.workflow_id)
-    assert wf is not None
+    wf = present(wf, "wf")
     d = catalogue.get(wf.key)
     if req.status == "pending" and req.expires_at <= _now():
         _expire(db, req)
@@ -390,7 +391,7 @@ def expire_pending(db: Session) -> int:
 
 def _new_execution(db: Session, req: ApprovalRequest, attempt: int) -> WorkflowExecution:
     wf = db.get(AutomationWorkflow, req.workflow_id)
-    assert wf is not None
+    wf = present(wf, "wf")
     d = catalogue.get(wf.key)
     ex = WorkflowExecution(
         id=uuid.uuid4(),
@@ -416,7 +417,7 @@ def retry(db: Session, p: Principal, execution_id: uuid.UUID) -> WorkflowExecuti
     if ex is None or ex.tenant_id != p.tenant_id:
         raise NotFound("Execution not found.")
     req = db.get(ApprovalRequest, ex.approval_request_id)
-    assert req is not None
+    req = present(req, "req")
     latest = db.scalar(
         select(WorkflowExecution)
         .where(WorkflowExecution.approval_request_id == req.id)
@@ -428,7 +429,7 @@ def retry(db: Session, p: Principal, execution_id: uuid.UUID) -> WorkflowExecuti
     if ex.attempt >= MAX_ATTEMPTS:
         raise Conflict(f"This request already ran {MAX_ATTEMPTS} times. Create a new request.")
     wf = db.get(AutomationWorkflow, req.workflow_id)
-    assert wf is not None
+    wf = present(wf, "wf")
     d = catalogue.get(wf.key)
     if not p.can(d.approver_permission):
         raise Forbidden("You do not have permission to retry this workflow.")
@@ -460,15 +461,15 @@ def run_execution(db: Session, execution_id: uuid.UUID) -> None:
     if claimed is None:
         return
     ex = db.get(WorkflowExecution, execution_id)
-    assert ex is not None
+    ex = present(ex, "ex")
     req = db.get(ApprovalRequest, ex.approval_request_id)
-    assert req is not None
+    req = present(req, "req")
     if req.status != "approved":  # defence in depth: the schema already requires an approval
         ex.status, ex.error_message, ex.finished_at = "failed", "Request is not approved.", _now()
         db.commit()
         return
     wf = db.get(AutomationWorkflow, req.workflow_id)
-    assert wf is not None
+    wf = present(wf, "wf")
     d = catalogue.get(wf.key)
     steps = list(
         db.scalars(

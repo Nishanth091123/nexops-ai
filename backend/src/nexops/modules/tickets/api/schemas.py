@@ -25,6 +25,7 @@ class CategoryRef(BaseModel):
 
 
 class TicketCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=3, max_length=200)
     description: str = Field(min_length=5, max_length=10000)
     category_id: uuid.UUID | None = None
@@ -121,25 +122,30 @@ class TicketPage(BaseModel):
 
 
 class AssignRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     assignee_id: uuid.UUID | None = None
     assignment_group_id: uuid.UUID | None = None
 
 
 class ReasonRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     reason: str = Field(min_length=5, max_length=2000)
 
 
 class ResolveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     resolution_notes: str = Field(min_length=5, max_length=10000)
     used_suggestion_id: uuid.UUID | None = None
 
 
 class RatingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     score: int = Field(ge=1, le=5)
     comment: str | None = Field(default=None, max_length=2000)
 
 
 class CommentCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     body: str = Field(min_length=1, max_length=10000)
     is_internal: bool = False
 
@@ -162,6 +168,7 @@ class RelatedTicket(BaseModel):
 
 
 class LinkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     target_ticket_id: uuid.UUID
     link_type: Literal["duplicate_of", "related_to", "caused_by"]
 

@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Response, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from nexops.ai_platform.gateway import get_gateway
 from nexops.ai_platform.models import AiConversation
@@ -61,10 +61,12 @@ class StartRequest(BaseModel):
 
 
 class SendRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     content: str = Field(min_length=1, max_length=4000)
 
 
 class FeedbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     value: Literal[-1, 1]
     reason: str | None = Field(default=None, max_length=1000)
 

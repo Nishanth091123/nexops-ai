@@ -334,7 +334,7 @@ def generate_tickets(
 
     ``count`` truncates the output to the most recent ``count`` tickets if given.
     """
-    rng = random.Random(seed)  # noqa: S311 - reproducible demo data, not security
+    rng = random.Random(seed)  # noqa: S311  # nosec B311
     end = (end or datetime.now(UTC)).replace(second=0, microsecond=0)
     start = (end - timedelta(days=days)).replace(hour=0, minute=0)
     arrivals = [t for t in _arrival_times(rng, start, days, per_day) if t <= end]

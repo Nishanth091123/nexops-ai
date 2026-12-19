@@ -42,7 +42,17 @@ test:  ## Backend and frontend tests (backend db tests need `make up`)
 	cd backend && uv run pytest
 	cd frontend && npm test
 
-check: lint typecheck test  ## Everything CI runs, except Docker builds
+e2e:  ## Playwright end-to-end suite on a fresh seeded e2e database (set DEMO_PASSWORD; needs `make up`)
+	cd e2e && npm ci && npx playwright test
+
+security:  ## Bandit, pip-audit, npm audit (gitleaks and OWASP ZAP run in CI; see docs/security)
+	uvx bandit==1.9.4 -q -r backend/src
+	cd backend && mkdir -p var && uv export --frozen --no-hashes --all-extras --no-emit-project > var/requirements-audit.txt
+	uvx pip-audit==2.10.1 -r backend/var/requirements-audit.txt --no-deps --disable-pip
+	cd frontend && npm audit --audit-level=low
+	cd e2e && npm audit --audit-level=low
+
+check: lint typecheck test  ## Everything CI runs, except Docker builds, e2e and security scans
 
 seed-csv:  ## Write labelled synthetic tickets to var/synthetic_tickets.csv
 	cd backend && uv run python -m nexops.synthetic.generator --out ../var/synthetic_tickets.csv

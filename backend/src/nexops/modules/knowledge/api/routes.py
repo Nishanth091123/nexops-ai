@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from nexops.api.deps import AppSettings, DbSession, Principal, require
 from nexops.core import rate_limit
@@ -53,6 +53,7 @@ class ArticlePage(BaseModel):
 
 
 class ArticleInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=3, max_length=200)
     body: str = Field(min_length=10, max_length=100_000)
     category_id: uuid.UUID | None = None
@@ -61,6 +62,7 @@ class ArticleInput(BaseModel):
 
 
 class SearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     query: str = Field(min_length=2, max_length=500)
     top_k: int = Field(default=5, ge=1, le=20)
 
@@ -80,6 +82,7 @@ class SearchResponse(BaseModel):
 
 
 class RatingInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     rating: int = Field(ge=1, le=5)
     comment: str | None = Field(default=None, max_length=2000)
 

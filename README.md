@@ -3,13 +3,14 @@
 An AI-assisted IT Service Management platform: ticketing with SLAs, AI triage, a
 knowledge-base Copilot with citations, SLA-breach prediction, and approval-gated automation.
 
-> **Status: in development (Day 5 of 7).** Sign-in, roles, the full ticket lifecycle with SLAs,
+> **Status: in development (Day 6 of 7).** Sign-in, roles, the full ticket lifecycle with SLAs,
 > notifications, audit log, a live dashboard, the administration area, the knowledge base, AI triage,
 > the RAG Copilot, trained ML models (ticket classifier, SLA-breach risk) and approval-gated
 > automation work end to end. LLM features need an API key (Gemini, or any OpenAI-compatible
 > model); without one they show *Not configured*. Models are trained on synthetic data, and
-> automation acts on a labelled simulated IT environment, not real systems.
-> See [What works today](#what-works-today).
+> automation acts on a labelled simulated IT environment, not real systems. Day 6 added security
+> hardening, a 73-test security suite, a 21-test Playwright browser suite and an OWASP ZAP scan:
+> see the [security report](docs/security/report.md). See [What works today](#what-works-today).
 
 ## Principles
 - **No fake features.** A feature is listed as working only after it is implemented and tested.
@@ -48,7 +49,7 @@ and a React + TypeScript frontend. Details: [overview](docs/architecture/overvie
 | Dashboard API (KPIs vs previous period, trends, categories, workload, activity) and CSV export (formula-injection safe) | Done, tested; values computed live from the database |
 | Admin API: users, roles, departments, categories, SLA policies, integration status | Done, tested |
 | Screens: sign-in, forgot/reset password, accept invitation, dashboard, ticket list, new ticket, ticket detail, profile & sessions | Done, tested in a real browser against the seeded API |
-| Administration screens: users and invitations, roles and permissions, departments, categories, SLA policies, integration status with live test, audit log with change diff | Done, tested in a real browser (`e2e/smoke`) |
+| Administration screens: users and invitations, roles and permissions, departments, categories, SLA policies, integration status with live test, audit log with change diff | Done, tested in a real browser (Playwright, `e2e/`) |
 | Synthetic ticket generator and demo seed (labelled `is_synthetic`, *Synthetic data* badge) | Done, tested |
 | Health/readiness API, Docker images, Compose stack, CI | Done |
 | LLM gateway: Gemini REST then OpenAI-compatible fallback, PII redaction before sending, timeouts, retries, structured JSON output, versioned prompts, one usage row per call (`GET /admin/ai-usage`) | Done, tested with mocked HTTP; **not yet run against a live Gemini key** |
@@ -61,7 +62,10 @@ and a React + TypeScript frontend. Details: [overview](docs/architecture/overvie
 | Model registry: versioned joblib artifacts with SHA-256 check before loading, promotion only when a model beats its baseline, optional MLflow tracking, admin *ML models* page | Done, tested (tampered file is refused) |
 | Approval-gated automation: 7 typed workflows (check status, unlock, force password reset, add to allowlisted group, restart service, clear print queue, disable account), risk levels, no self-approval (also a DB constraint), high risk needs an automation admin, 24 h expiry, retries, audit + notifications + ticket history | Done, tested. Runs against the **simulated** environment only; no real directory/server adapter exists yet |
 | Copilot action proposals: the model may pick one catalogue workflow; the server validates it; the user must click *Submit for approval* | Done, tested with the scripted test double |
-| Security hardening, end-to-end tests | Planned: Day 6 |
+| Security hardening: general per-IP and per-user rate limits, request-size limits, strict request schemas (unknown fields refused), `no-store` API caching, spoof-proof client IP behind proxies, prompt data-block escaping, hardened nginx headers/CSP, production config checks | Done, tested ([security report](docs/security/report.md)) |
+| Security test suite: generated role x endpoint matrix, IDOR and cross-tenant probes, SQL/NUL/XSS injection, mass assignment, upload abuse, token forgery, CSRF, rate limits, LLM red-team (hostile model output, prompt injection, PII) | Done: 73 tests, all passing |
+| Playwright end-to-end suite (21 tests) on a freshly built, seeded stack: auth flows, full ticket lifecycle across roles, RBAC, browser XSS, KB + Copilot, automation approvals, ML, admin | Done, all passing; also runs in CI |
+| Scans: Bandit, pip-audit, npm audit, gitleaks, OWASP ZAP authenticated active scan | Done: no open High findings (see report); all run in CI |
 | Deployment (Render + Neon + Cloudflare Pages) | Planned: Day 7 |
 
 Until `make train` has run, `sla_risk_score` is `null`, triage uses the LLM only, and
@@ -83,14 +87,14 @@ admin [users](docs/screenshots/admin-users.png), [roles](docs/screenshots/admin-
 [Copilot without a key](docs/screenshots/copilot-not-configured.png).
 The AI screenshots ([Copilot](docs/screenshots/copilot.png), [new-ticket preview](docs/screenshots/new-ticket-ai.png),
 [ticket AI panel](docs/screenshots/ticket-ai.png)) were taken with the scripted **test double**
-`e2e/smoke/fake_llm.py` as the model (its name, `scripted-test-double`, is visible in them):
+`e2e/support/fake_llm.py` as the model (its name, `scripted-test-double`, is visible in them):
 they show the real UI and pipeline, not the answer quality of a real model.
 Day 5: [dashboard with breach risk and approvals](docs/screenshots/dashboard-day5.png),
 [ticket breach-risk card](docs/screenshots/ticket-sla-risk.png), [ML models](docs/screenshots/admin-ml-models.png),
 [workflow catalogue](docs/screenshots/automation-catalogue.png), [approved run](docs/screenshots/automation-request-approved.png),
 [failed run with retry](docs/screenshots/automation-failed-retry.png), [simulated environment](docs/screenshots/automation-environment.png),
 [Copilot action proposal](docs/screenshots/copilot-action-proposal.png) (test double as the model).
-Browser smoke checks live in [e2e/smoke](e2e/smoke/README.md).
+The Playwright end-to-end suite lives in [e2e](e2e/README.md).
 
 ## Run locally
 Requirements: Docker, Python 3.12 with [uv](https://docs.astral.sh/uv/), Node 22.
@@ -106,6 +110,8 @@ make worker      # background jobs: indexing, AI triage, SLA scoring, automation
 make beat        # schedules SLA re-scoring (5 min) and approval expiry (10 min)
 make web         # http://localhost:5173
 make check       # lint, type checks and tests
+make e2e         # Playwright browser suite on its own fresh e2e database (set DEMO_PASSWORD)
+make security    # Bandit, pip-audit, npm audit
 ```
 
 Or the whole stack in containers: `docker compose up --build`, then

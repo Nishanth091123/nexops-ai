@@ -55,6 +55,13 @@ class Settings(BaseSettings):
     cookie_secure: bool | None = None
     # Read the client IP from X-Forwarded-For (only behind a trusted reverse proxy).
     trust_proxy_headers: bool = False
+    # How many trusted proxies append to X-Forwarded-For (nginx alone: 1; a CDN + nginx: 2).
+    # The client IP is taken that many entries from the right, so a client cannot spoof it by
+    # sending its own X-Forwarded-For header.
+    trusted_proxy_hops: int = Field(default=1, ge=1, le=5)
+    # Sign-in attempts per 5 minutes. Only a dedicated end-to-end test stack raises these.
+    login_rate_per_ip: int = 30
+    login_rate_per_email: int = 10
     max_failed_logins: int = 5
     lockout_minutes: int = 15
     invitation_days: int = 7
@@ -76,6 +83,13 @@ class Settings(BaseSettings):
     # Off: search runs keyword-only and says so (search_mode: keyword_only).
     embeddings_enabled: bool = False
     embedding_model: str = "BAAI/bge-small-en-v1.5"
+    # General API rate limits (requests per minute), on top of the stricter per-endpoint ones.
+    api_rate_per_minute_ip: int = 600
+    api_rate_per_minute_user: int = 300
+    # Largest JSON/form body accepted (uploads use max_upload_mb).
+    max_json_body_kb: int = 256
+    # Swagger UI at /api/v1/docs. Off by default in production.
+    api_docs_enabled: bool | None = None
     # Per-user AI rate limits (requests per minute)
     copilot_rate_per_minute: int = 20
     classify_rate_per_minute: int = 30
@@ -148,7 +162,19 @@ class Settings(BaseSettings):
             problems.append("JWT_SECRET must be at least 32 characters")
         if "localhost" in self.database_url:
             problems.append("DATABASE_URL points to localhost")
+        if any(o == "*" or o.startswith("http://") for o in self.cors_origins):
+            problems.append("CORS_ORIGINS must list https origins only (no '*' or http)")
+        if self.cookie_secure is False:
+            problems.append("COOKIE_SECURE cannot be false in production")
+        if not self.frontend_url.startswith("https://"):
+            problems.append("FRONTEND_URL must use https")
         return problems
+
+    @property
+    def docs_enabled(self) -> bool:
+        if self.api_docs_enabled is not None:
+            return self.api_docs_enabled
+        return self.environment != Environment.PRODUCTION
 
 
 @lru_cache

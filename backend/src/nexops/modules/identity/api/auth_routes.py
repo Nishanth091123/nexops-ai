@@ -63,8 +63,10 @@ def login(
     body: LoginRequest, response: Response, db: DbSession, settings: AppSettings
 ) -> TokenResponse:
     ip = current_client_ip() or "unknown"
-    rate_limit.hit(f"login:ip:{ip}", limit=30, window_seconds=300)
-    rate_limit.hit(f"login:email:{body.email.lower()}", limit=10, window_seconds=300)
+    rate_limit.hit(f"login:ip:{ip}", limit=settings.login_rate_per_ip, window_seconds=300)
+    rate_limit.hit(
+        f"login:email:{body.email.lower()}", limit=settings.login_rate_per_email, window_seconds=300
+    )
     issued = auth_service.login(db, settings, body.email, body.password)
     _set_refresh_cookie(response, issued, settings)
     return issued.response

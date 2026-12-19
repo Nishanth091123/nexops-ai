@@ -1,10 +1,10 @@
-"""TEST DOUBLE for browser checks: a scripted OpenAI-compatible endpoint on 127.0.0.1.
+"""TEST DOUBLE for the end-to-end suite: a scripted OpenAI-compatible endpoint on 127.0.0.1.
 
-It lets the smoke checks drive the real AI screens end to end (gateway, fallback provider,
+It lets the end-to-end tests drive the real AI screens end to end (gateway, fallback provider,
 streaming, citations, usage logging) without an API key. Its replies are canned and say nothing
 about real model quality. Never point a real deployment at it.
 
-    python3 e2e/smoke/fake_llm.py 9900
+    python3 e2e/support/fake_llm.py 9900
     FALLBACK_LLM_BASE_URL=http://127.0.0.1:9900 FALLBACK_LLM_MODEL=scripted-test-double make api
 """
 

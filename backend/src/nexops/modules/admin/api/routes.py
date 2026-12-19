@@ -7,13 +7,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, status
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 
 from nexops.ai_platform.models import LlmUsage, PromptVersion
 from nexops.api.deps import AppSettings, DbSession, Principal, require
 from nexops.core.errors import Conflict, NotFound, ValidationFailed
+from nexops.core.invariants import present
 from nexops.modules.admin.application import integrations
 from nexops.modules.audit.application import service as audit
 from nexops.modules.tickets.api.routes import category_tree
@@ -40,6 +41,7 @@ class SlaPolicyIO(BaseModel):
 
 
 class CategoryInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=80)
     parent_id: uuid.UUID | None = None
     description: str | None = Field(default=None, max_length=2000)
@@ -140,7 +142,7 @@ def _category_out(db: DbSession, p: Principal, category_id: uuid.UUID) -> Catego
         for sub in c.subcategories:
             if sub.id == category_id:
                 row = db.get(TicketCategory, category_id)
-                assert row is not None
+                row = present(row, "row")
                 return CategoryOut(
                     id=row.id,
                     name=row.name,

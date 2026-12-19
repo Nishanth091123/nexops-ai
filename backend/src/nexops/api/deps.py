@@ -10,6 +10,7 @@ from fastapi import Depends, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from nexops.core import rate_limit
 from nexops.core.config import Settings, get_settings
 from nexops.core.errors import Forbidden, Unauthorized
 from nexops.core.security import decode_access_token
@@ -48,6 +49,9 @@ def get_principal(request: Request, db: DbSession, settings: AppSettings) -> Pri
     if user is None or user.tenant_id != claims.tenant_id or user.status != "active":
         raise Unauthorized("This account is not active.", code="account_inactive")
     request.state.user_id = str(user.id)
+    rate_limit.hit(
+        f"api:user:{user.id}", limit=settings.api_rate_per_minute_user, window_seconds=60
+    )
     return Principal(
         user=user, session_id=session.id, permissions=effective_permissions(db, user.id)
     )

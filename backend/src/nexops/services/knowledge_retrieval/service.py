@@ -8,12 +8,14 @@ from datetime import datetime
 from typing import Any, BinaryIO
 
 import structlog
-from sqlalchemy import Text, and_, delete, func, literal, or_, select
+from sqlalchemy import and_, delete, func, literal, or_, select
 from sqlalchemy.orm import Session
 
 from nexops.ai_platform.embeddings import get_embedder
 from nexops.core.config import Settings
 from nexops.core.errors import AppError, NotFound, ValidationFailed
+from nexops.core.fulltext import any_word_query
+from nexops.core.invariants import present
 from nexops.core.pagination import decode_cursor, encode_cursor
 from nexops.core.storage import LocalStorage
 from nexops.modules.audit.application import service as audit
@@ -385,7 +387,7 @@ def ingest_document(db: Session, settings: Settings, document_id: uuid.UUID) -> 
     except (ParseError, OSError) as exc:
         db.rollback()
         doc = db.get(KbDocument, document_id)
-        assert doc is not None
+        doc = present(doc, "doc")
         doc.status, doc.error_message = "failed", str(exc)[:500]
     db.commit()
 
@@ -404,8 +406,7 @@ def search(db: Session, p: Principal, query: str, top_k: int = 5) -> tuple[str, 
     """Return (mode, hits). Hybrid = reciprocal-rank fusion of pgvector and full-text results."""
     query = query.strip()
     pool = max(top_k * 4, 20)
-    tsq = func.replace(func.plainto_tsquery("english", query).cast(Text), "&", "|")
-    or_query = func.to_tsquery("english", tsq)
+    or_query = any_word_query(query)
     keyword_rank = func.ts_rank_cd(KbChunk.search_vector, or_query)
     base = select(KbChunk.id).join(KbArticle, KbArticle.id == KbChunk.article_id).where(_visible(p))
     keyword_ids = list(

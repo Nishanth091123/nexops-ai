@@ -8,11 +8,14 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from nexops.api import health
+from nexops.core import rate_limit
+from nexops.core.body_limit import BodySizeLimitMiddleware
 from nexops.core.config import Environment, get_settings
 from nexops.core.context import set_request_context
-from nexops.core.errors import install_error_handlers
+from nexops.core.errors import TooManyRequests, error_body, install_error_handlers
 from nexops.modules.admin.api import routes as admin_routes
 from nexops.modules.analytics.api import routes as analytics_routes
 from nexops.modules.audit.api import routes as audit_routes
@@ -35,13 +38,45 @@ SECURITY_HEADERS = {
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 }
 API_CSP = "default-src 'none'; frame-ancestors 'none'"
+# Liveness/readiness probes are never rate limited, so a busy client cannot fail health checks.
+UNLIMITED_PATHS = (f"{API_PREFIX}/health",)
+NOT_ALLOWED = "The request contains values that are not allowed."
 
 
-def _client_ip(request: Request, trust_proxy: bool) -> str | None:
-    """Client IP for audit and rate limits; anything that is not a valid IP becomes None."""
+ROUTERS = (
+    health.router,
+    auth_routes.router,
+    identity_admin_routes.router,
+    ticket_routes.router,
+    analytics_routes.router,
+    admin_routes.router,
+    audit_routes.router,
+    notification_routes.router,
+    intelligence_routes.router,
+    kb_routes.router,
+    copilot_routes.router,
+    prediction_routes.router,
+    automation_routes.router,
+)
+
+
+def _has_nul(query: str) -> bool:
+    """NUL bytes are never valid input and PostgreSQL text columns cannot hold them."""
+    return "%00" in query or "\x00" in query
+
+
+def _client_ip(request: Request, trust_proxy: bool, hops: int = 1) -> str | None:
+    """Client IP for audit and rate limits; anything that is not a valid IP becomes None.
+
+    Behind trusted proxies, each one appends the address it saw to X-Forwarded-For, so the real
+    client is ``hops`` entries from the right. Entries further left are client-supplied and
+    ignored: taking the first entry would let anyone dodge rate limits with a fake header.
+    """
     candidate = request.client.host if request.client else None
     if trust_proxy and (forwarded := request.headers.get("X-Forwarded-For", "")):
-        candidate = forwarded.split(",")[0].strip()
+        parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+        if parts:
+            candidate = parts[-hops] if len(parts) >= hops else parts[0]
     try:
         return str(ipaddress.ip_address(candidate)) if candidate else None
     except ValueError:
@@ -58,8 +93,8 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         version="0.5.0",
-        docs_url=f"{API_PREFIX}/docs",
-        openapi_url=f"{API_PREFIX}/openapi.json",
+        docs_url=f"{API_PREFIX}/docs" if settings.docs_enabled else None,
+        openapi_url=f"{API_PREFIX}/openapi.json" if settings.docs_enabled else None,
         redoc_url=None,
     )
     install_error_handlers(app)
@@ -77,6 +112,12 @@ def create_app() -> FastAPI:
         ],
         expose_headers=[REQUEST_ID_HEADER, "Retry-After", "Content-Disposition"],
     )
+    app.add_middleware(
+        BodySizeLimitMiddleware,
+        json_limit=settings.max_json_body_kb * 1024,
+        # multipart framing adds a little on top of the file itself
+        upload_limit=settings.max_upload_mb * 1024 * 1024 + 64 * 1024,
+    )
 
     @app.middleware("http")
     async def request_context(
@@ -89,15 +130,35 @@ def create_app() -> FastAPI:
         except ValueError:
             rid = str(uuid.uuid4())
         request.state.request_id = rid
-        set_request_context(
-            rid,
-            _client_ip(request, settings.trust_proxy_headers),
-            request.headers.get("User-Agent"),
-        )
-        response = await call_next(request)
+        ip = _client_ip(request, settings.trust_proxy_headers, settings.trusted_proxy_hops)
+        set_request_context(rid, ip, request.headers.get("User-Agent"))
+        response: Response
+        try:
+            if request.method != "OPTIONS" and not request.url.path.startswith(UNLIMITED_PATHS):
+                rate_limit.hit(
+                    f"api:ip:{ip or 'unknown'}",
+                    limit=settings.api_rate_per_minute_ip,
+                    window_seconds=60,
+                )
+        except TooManyRequests as exc:
+            response = JSONResponse(
+                error_body(exc.code, exc.message), status_code=exc.status_code, headers=exc.headers
+            )
+        else:
+            if _has_nul(request.url.query):
+                response = JSONResponse(
+                    error_body(
+                        "validation_error", "The request contains values that are not allowed."
+                    ),
+                    status_code=422,
+                )
+            else:
+                response = await call_next(request)
         response.headers[REQUEST_ID_HEADER] = rid
         for name, value in SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
+        # API answers carry tokens and personal data: never store them in shared caches.
+        response.headers.setdefault("Cache-Control", "no-store")
         if not request.url.path.startswith(f"{API_PREFIX}/docs"):
             response.headers.setdefault("Content-Security-Policy", API_CSP)
         if settings.environment == Environment.PRODUCTION:
@@ -106,21 +167,7 @@ def create_app() -> FastAPI:
             )
         return response
 
-    for router in (
-        health.router,
-        auth_routes.router,
-        identity_admin_routes.router,
-        ticket_routes.router,
-        analytics_routes.router,
-        admin_routes.router,
-        audit_routes.router,
-        notification_routes.router,
-        intelligence_routes.router,
-        kb_routes.router,
-        copilot_routes.router,
-        prediction_routes.router,
-        automation_routes.router,
-    ):
+    for router in ROUTERS:
         app.include_router(router, prefix=API_PREFIX)
     return app
 

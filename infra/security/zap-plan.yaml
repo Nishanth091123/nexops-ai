@@ -1,0 +1,58 @@
+# OWASP ZAP automation plan: authenticated baseline + active scan of the web app and API.
+# Run against a disposable stack only (it sends attack payloads and changes data):
+#   ZAP_TARGET=http://127.0.0.1:8080 ZAP_REPORT_DIR=$PWD/zap \
+#   ZAP_AUTH_HEADER_VALUE="Bearer <admin access token>" ZAP_AUTH_HEADER_SITE=127.0.0.1 \
+#     zap.sh -cmd -port 8095 -autorun infra/security/zap-plan.yaml
+# ZAP adds the Authorization header itself from the ZAP_AUTH_HEADER_* environment variables.
+# CI runs the same plan (see .github/workflows/ci.yml, job "zap").
+env:
+  contexts:
+    - name: nexops
+      urls: ["${ZAP_TARGET}"]
+      includePaths: ["${ZAP_TARGET}.*"]
+      excludePaths:
+        # Would end the scanning session or change the scanner's own password.
+        - ".*/api/v1/auth/logout.*"
+        - ".*/api/v1/auth/password/change.*"
+        - ".*/api/v1/auth/sessions/.*"
+  parameters:
+    failOnError: true
+    progressToStdout: true
+jobs:
+  - type: openapi
+    parameters:
+      apiUrl: "${ZAP_TARGET}/api/v1/openapi.json"
+      targetUrl: "${ZAP_TARGET}"
+      context: nexops
+  - type: spider
+    parameters:
+      context: nexops
+      url: "${ZAP_TARGET}"
+      maxDuration: 2
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+  - type: activeScan
+    parameters:
+      context: nexops
+      maxScanDurationInMins: 12
+      maxRuleDurationInMins: 2
+      threadPerHost: 4
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: "${ZAP_REPORT_DIR}"
+      reportFile: zap-report.json
+  - type: report
+    parameters:
+      template: traditional-md
+      reportDir: "${ZAP_REPORT_DIR}"
+      reportFile: zap-report.md
+      reportTitle: NexOps AI - OWASP ZAP scan
+  - type: exitStatus
+    parameters:
+      errorLevel: High
+      warnLevel: Medium

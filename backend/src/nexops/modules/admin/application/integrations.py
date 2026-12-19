@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from nexops.core.config import Settings
+from nexops.core.invariants import present
 
 DEFINITIONS: dict[str, str] = {
     "gemini": "Google Gemini (primary LLM)",
@@ -92,10 +93,10 @@ def test(key: str, settings: Settings) -> dict[str, Any]:
         return {**row, "last_checked_at": datetime.now(UTC)}
     try:
         if key == "gemini":
-            assert settings.gemini_api_key is not None
+            api_key = present(settings.gemini_api_key, "GEMINI_API_KEY")
             resp = httpx.get(
                 f"{settings.gemini_base_url.rstrip('/')}/models/{settings.gemini_model}",
-                headers={"x-goog-api-key": settings.gemini_api_key.get_secret_value()},
+                headers={"x-goog-api-key": api_key.get_secret_value()},
                 timeout=10,
             )
             if resp.status_code != 200:
@@ -114,8 +115,8 @@ def test(key: str, settings: Settings) -> dict[str, Any]:
         if key == "fallback_llm":
             base = (settings.fallback_llm_base_url or "").rstrip("/")
             url = (base if base.endswith("/v1") else base + "/v1") + "/models"
-            api_key = settings.fallback_llm_api_key
-            headers = {"Authorization": f"Bearer {api_key.get_secret_value()}"} if api_key else {}
+            fb_key = settings.fallback_llm_api_key
+            headers = {"Authorization": f"Bearer {fb_key.get_secret_value()}"} if fb_key else {}
             resp = httpx.get(url, headers=headers, timeout=5)
             if resp.status_code != 200:
                 return _row(key, "error", f"Fallback LLM answered HTTP {resp.status_code}.", True)

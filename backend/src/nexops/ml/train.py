@@ -184,7 +184,7 @@ def _sla_metrics(y: list[int], p: np.ndarray, threshold: float) -> dict[str, flo
 def train_sla(
     tickets: list[SyntheticTicket], end: datetime, seed: int, threshold: float
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-    rng = random.Random(seed)  # noqa: S311 - reproducible sampling, not security
+    rng = random.Random(seed)  # noqa: S311  # nosec B311
     train, test = _split(tickets)
     cut = test[0].created_at
     # Training snapshots only use what had happened by the cut-off, so nothing leaks from

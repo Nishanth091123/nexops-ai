@@ -18,8 +18,9 @@ from sqlalchemy.orm import Session
 
 from nexops.ai_platform.gateway import get_gateway
 from nexops.ai_platform.models import AiSuggestion
-from nexops.ai_platform.prompts import CLASSIFY, SOLUTION, prompt_version_id
+from nexops.ai_platform.prompts import CLASSIFY, SOLUTION, prompt_version_id, untrusted
 from nexops.core.errors import AiNotConfigured, AppError, Conflict, NotFound
+from nexops.core.fulltext import any_word_query
 from nexops.modules.audit.application import service as audit
 from nexops.modules.identity.application.principal import Principal
 from nexops.modules.tickets.api.schemas import TicketUpdate
@@ -244,12 +245,9 @@ def similar_tickets(
     Shown as 'similar', never as 'duplicate': only a person can confirm a duplicate.
     """
     doc = func.to_tsvector("english", Ticket.title + " " + Ticket.description)
-    query = func.to_tsquery(
-        "english",
-        func.replace(
-            func.plainto_tsquery("english", text[:1000]).cast(Ticket.title.type), "&", "|"
-        ),
-    )
+    # The old to_tsquery(replace(plainto_tsquery(...)::varchar(200))) cut long text mid-word and
+    # crashed with a tsquery syntax error (found by the Day 6 ZAP scan).
+    query = any_word_query(text[:2000])
     rank = func.ts_rank_cd(doc, query, 32)  # 32: rank / (rank + 1), range 0..1
     stmt = (
         select(Ticket, rank.label("rank"))
@@ -368,7 +366,8 @@ def suggest_solution(db: Session, p: Principal, ticket_id: uuid.UUID) -> AiSugge
             }
         )
         blocks.append(
-            f"[{len(sources)}] Knowledge article: {h.title}\n<source>\n{h.content}\n</source>"
+            f"[{len(sources)}] Knowledge article: {untrusted(h.title)}\n"
+            f"<source>\n{untrusted(h.content)}\n</source>"
         )
     for other, score in resolved:
         sources.append(
@@ -380,9 +379,9 @@ def suggest_solution(db: Session, p: Principal, ticket_id: uuid.UUID) -> AiSugge
             }
         )
         blocks.append(
-            f"[{len(sources)}] Resolved ticket: {other.title}\n"
-            f"<source>\n{other.description[:800]}\n"
-            f"Resolution: {(other.resolution_notes or '')[:800]}\n</source>"
+            f"[{len(sources)}] Resolved ticket: {untrusted(other.title)}\n"
+            f"<source>\n{untrusted(other.description[:800])}\n"
+            f"Resolution: {untrusted((other.resolution_notes or '')[:800])}\n</source>"
         )
     pv = prompt_version_id(db, SOLUTION)
     db.commit()

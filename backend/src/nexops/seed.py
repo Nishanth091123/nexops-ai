@@ -276,7 +276,7 @@ def seed_synthetic_tickets(
         select(func.count()).where(Ticket.tenant_id == tenant.id, Ticket.is_synthetic.is_(True))
     ):
         return 0
-    rng = random.Random(seed)  # noqa: S311 - demo data only
+    rng = random.Random(seed)  # noqa: S311  # nosec B311
     cats = {
         (c.parent_id, c.name): c
         for c in db.scalars(select(TicketCategory).where(TicketCategory.tenant_id == tenant.id))

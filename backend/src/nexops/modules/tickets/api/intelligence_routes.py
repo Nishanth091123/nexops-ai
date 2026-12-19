@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from nexops.ai_platform.gateway import get_gateway
@@ -27,6 +27,7 @@ Overrider = Annotated[Principal, Depends(require("ai.override"))]
 
 
 class ClassifyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=3, max_length=200)
     description: str = Field(min_length=5, max_length=10000)
 
@@ -72,6 +73,7 @@ class SuggestionOut(BaseModel):
 
 
 class DecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     decision: Literal["accept", "override", "reject"]
     override: ClassificationFields | None = None
     reason: str | None = Field(default=None, max_length=1000)

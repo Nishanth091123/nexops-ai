@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from nexops.ai_platform.gateway import get_gateway
 from nexops.ai_platform.models import AiConversation, AiMessage
-from nexops.ai_platform.prompts import ANSWER, SUMMARY, prompt_version_id
+from nexops.ai_platform.prompts import ANSWER, SUMMARY, prompt_version_id, untrusted
 from nexops.core.errors import AppError, NotFound
 from nexops.db.session import get_sessionmaker
 from nexops.modules.audit.application import service as audit
@@ -139,8 +139,8 @@ def answer_stream(p: Principal, conversation_id: uuid.UUID, question: str) -> It
             return
         yield sse("step", {"label": f"Found {len(usable)} relevant passage(s); writing the answer"})
         sources = "\n\n".join(
-            f"[{i}] {h.title}{f' (page {h.page})' if h.page else ''}\n"
-            f"<source>\n{h.content}\n</source>"
+            f"[{i}] {untrusted(h.title)}{f' (page {h.page})' if h.page else ''}\n"
+            f"<source>\n{untrusted(h.content)}\n</source>"
             for i, h in enumerate(usable, start=1)
         )
         transcript = "\n".join(f"{m.role}: {m.content[:1000]}" for m in history) or "(none)"

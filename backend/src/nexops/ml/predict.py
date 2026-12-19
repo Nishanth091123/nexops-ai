@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import Session
 
 from nexops.ai_platform.models import IncidentPrediction
+from nexops.core.invariants import present
 from nexops.db import models as _all_models  # noqa: F401  (register every table)
 from nexops.ml.features import SLA_CATEGORICAL, SlaSnapshot, classifier_text, readable
 from nexops.ml.registry import CLASSIFIER_MODEL, SLA_MODEL, production
@@ -110,7 +111,7 @@ def score_open_tickets(
     )
     rows = []
     for t in tickets:
-        assert t.resolution_due_at is not None
+        due = present(t.resolution_due_at, "ticket.resolution_due_at")
         rows.append(
             SlaSnapshot(
                 priority=t.priority,
@@ -121,7 +122,7 @@ def score_open_tickets(
                 subcategory=names.get(t.subcategory_id, "None") if t.subcategory_id else "None",
                 group_open_load=max(int(load.get(t.assignment_group_id, 1)) - 1, 0),
                 created_at=t.created_at,
-                resolution_due_at=t.resolution_due_at,
+                resolution_due_at=due,
                 at=now,
                 responded=t.first_response_at is not None,
                 text_length=len(t.description),

@@ -12,7 +12,7 @@ from typing import Annotated
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select, update
 
 from nexops.api.deps import AppSettings, CurrentPrincipal, DbSession
@@ -39,6 +39,7 @@ class NotificationList(BaseModel):
 
 
 class MarkRead(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     ids: list[uuid.UUID] | None = None
 
 
@@ -118,10 +119,15 @@ async def event_stream(request: Request, redis_url: str, channels: list[str]) ->
 
 
 @router.get("/stream", operation_id="streamNotifications")
-def stream(request: Request, p: CurrentPrincipal, settings: AppSettings) -> StreamingResponse:
+def stream(
+    request: Request, p: CurrentPrincipal, settings: AppSettings, db: DbSession
+) -> StreamingResponse:
     channels = [user_channel(p.id)]
     if p.can("dashboard.view", "ticket.read.all"):
         channels.append(staff_channel(p.tenant_id))
+    # The stream can stay open for hours and needs only Redis: hand the database connection
+    # back to the pool now, or every open browser tab would hold one (pool exhaustion).
+    db.close()
     return StreamingResponse(
         event_stream(request, settings.redis_url, channels),
         media_type="text/event-stream",

@@ -22,6 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from nexops.core.errors import ValidationFailed
+from nexops.core.invariants import InvariantError
 from nexops.services.workflow_automation.models import SimAccount, SimHost, SimPrinter
 
 RiskLevel = Literal["read_only", "low", "medium", "high"]
@@ -149,13 +150,15 @@ def _unknown(field_name: str, what: str) -> ValidationFailed:
 
 
 def _check_account(db: Session, tenant_id: uuid.UUID, p: BaseModel) -> None:
-    assert isinstance(p, AccountParams)
+    if not isinstance(p, AccountParams):
+        raise InvariantError("expected AccountParams")
     if _account(db, tenant_id, p.account_email) is None:
         raise _unknown("account_email", "account")
 
 
 def _check_service(db: Session, tenant_id: uuid.UUID, p: BaseModel) -> None:
-    assert isinstance(p, ServiceParams)
+    if not isinstance(p, ServiceParams):
+        raise InvariantError("expected ServiceParams")
     host = _host(db, tenant_id, p.host)
     if host is None:
         raise _unknown("host", "host")
@@ -164,7 +167,8 @@ def _check_service(db: Session, tenant_id: uuid.UUID, p: BaseModel) -> None:
 
 
 def _check_printer(db: Session, tenant_id: uuid.UUID, p: BaseModel) -> None:
-    assert isinstance(p, PrinterParams)
+    if not isinstance(p, PrinterParams):
+        raise InvariantError("expected PrinterParams")
     if _printer(db, tenant_id, p.printer) is None:
         raise _unknown("printer", "printer")
 

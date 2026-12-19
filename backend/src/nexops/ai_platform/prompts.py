@@ -10,6 +10,7 @@ clearly delimited blocks, and every system prompt tells the model to treat it as
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -25,6 +26,17 @@ DATA_RULE = (
 )
 
 
+# Values the server assembles itself around untrusted text (each part already passed through
+# ``untrusted``); every other value is untrusted and neutralised when the prompt is rendered.
+PREBUILT_VALUES = frozenset({"sources"})
+_DATA_TAG = re.compile(r"<\s*/?\s*(?:ticket|source|user_message)\b[^>]*>", re.IGNORECASE)
+
+
+def untrusted(text: str) -> str:
+    """Defang data-block tags inside user or document text so it cannot close its own block."""
+    return _DATA_TAG.sub(lambda m: m.group(0).replace("<", "\u2039").replace(">", "\u203a"), text)
+
+
 @dataclass(frozen=True)
 class Prompt:
     name: str
@@ -35,7 +47,8 @@ class Prompt:
     params: dict[str, Any] = field(default_factory=dict)
 
     def render(self, **values: str) -> str:
-        return self.template.format(**values)
+        safe = {k: v if k in PREBUILT_VALUES else untrusted(str(v)) for k, v in values.items()}
+        return self.template.format(**safe)
 
 
 CLASSIFY = Prompt(

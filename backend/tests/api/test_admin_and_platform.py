@@ -159,9 +159,10 @@ def test_roles_and_users_admin(login: Callable[..., Session]) -> None:
     employee_role = next(r for r in roles if r["key"] == "employee")
     assert employee_role["is_system"] and "ticket.create" in employee_role["permissions"]
     assert len(admin.get("/permissions").json()) == 23
-    rename = {**employee_role, "name": "Staff"}
+    fields = {k: employee_role[k] for k in ("key", "name", "description", "permissions")}
+    rename = {**fields, "name": "Staff"}
     assert_error(admin.put(f"/roles/{employee_role['id']}", json=rename), 403, "system_role")
-    shrink = {**employee_role, "permissions": ["ticket.create"]}
+    shrink = {**fields, "permissions": ["ticket.create"]}
     assert_error(admin.put(f"/roles/{employee_role['id']}", json=shrink), 403, "system_role")
     created = admin.post(
         "/roles",

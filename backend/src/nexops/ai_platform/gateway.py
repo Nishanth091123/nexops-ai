@@ -25,6 +25,7 @@ from nexops.ai_platform.redaction import redact
 from nexops.core.config import Settings, get_settings
 from nexops.core.context import current_request_id
 from nexops.core.errors import AiNotConfigured, AiUnavailable
+from nexops.core.invariants import present
 
 log = structlog.get_logger(__name__)
 
@@ -99,10 +100,10 @@ class GeminiProvider:
     name = "gemini"
 
     def __init__(self, settings: Settings, client: httpx.Client | None = None) -> None:
-        assert settings.gemini_api_key is not None
+        api_key = present(settings.gemini_api_key, "GEMINI_API_KEY")
         self.model = settings.gemini_model
         self._base = settings.gemini_base_url.rstrip("/")
-        self._headers = {"x-goog-api-key": settings.gemini_api_key.get_secret_value()}
+        self._headers = {"x-goog-api-key": api_key.get_secret_value()}
         self._client = client or httpx.Client(timeout=settings.llm_timeout_seconds)
 
     def _body(self, system: str, user: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -189,10 +190,9 @@ class OpenAICompatibleProvider:
     name = "openai_compatible"
 
     def __init__(self, settings: Settings, client: httpx.Client | None = None) -> None:
-        assert settings.fallback_llm_base_url and settings.fallback_llm_model
-        base = settings.fallback_llm_base_url.rstrip("/")
+        base = present(settings.fallback_llm_base_url, "FALLBACK_LLM_BASE_URL").rstrip("/")
         self._url = (base if base.endswith("/v1") else base + "/v1") + "/chat/completions"
-        self.model = settings.fallback_llm_model
+        self.model = present(settings.fallback_llm_model, "FALLBACK_LLM_MODEL")
         key = settings.fallback_llm_api_key
         self._headers = {"Authorization": f"Bearer {key.get_secret_value()}"} if key else {}
         self._client = client or httpx.Client(timeout=settings.llm_timeout_seconds)

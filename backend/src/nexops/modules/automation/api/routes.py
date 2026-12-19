@@ -8,13 +8,14 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from nexops.api.deps import AppSettings, DbSession, Principal, require
 from nexops.core import rate_limit
 from nexops.core.errors import AppError, NotFound
+from nexops.core.invariants import present
 from nexops.core.pagination import decode_cursor, encode_cursor
 from nexops.modules.admin.api.routes import IntegrationStatus
 from nexops.modules.admin.application import integrations
@@ -60,6 +61,7 @@ class WorkflowOut(BaseModel):
 
 
 class WorkflowUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     enabled: bool
 
 
@@ -133,6 +135,7 @@ class ExecutionPage(BaseModel):
 
 
 class RequestCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     workflow_key: str = Field(min_length=2, max_length=64)
     params: dict[str, Any]
     justification: str = Field(min_length=5, max_length=2000)
@@ -141,10 +144,12 @@ class RequestCreate(BaseModel):
 
 
 class ApproveBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     comment: str | None = Field(default=None, max_length=2000)
 
 
 class RejectBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     comment: str = Field(min_length=3, max_length=2000)
 
 
@@ -289,7 +294,7 @@ class _Out:
     def request(self, r: ApprovalRequest) -> ApprovalOut:
         ref, d = self.wf(r)
         requester = self.user(r.requested_by_id)
-        assert requester is not None
+        requester = present(requester, "requester")
         t = self.tickets.get(r.ticket_id) if r.ticket_id else None
         ex = self.latest.get(r.id)
         pending = r.status == "pending"
@@ -615,5 +620,5 @@ def retry(execution_id: uuid.UUID, p: Approver, db: DbSession) -> ExecutionOut:
     db.expire_all()
     req = _get_request(db, p, new.approval_request_id)
     fresh = db.get(WorkflowExecution, new.id)
-    assert fresh is not None
+    fresh = present(fresh, "fresh")
     return _Out(db, p, [req]).execution(fresh)

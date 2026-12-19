@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from nexops.ai_platform.models import IncidentPrediction, ModelVersion
+from nexops.core.invariants import present
 from nexops.modules.identity.infrastructure.models import Department, User
 from nexops.modules.tickets.api.schemas import (
     AttachmentOut,
@@ -104,7 +105,7 @@ class Lookup:
 
 def summary(t: Ticket, lk: Lookup, now: datetime | None = None) -> TicketSummary:
     requester = lk.user(t.requester_id)
-    assert requester is not None
+    requester = present(requester, "requester")
     return TicketSummary(
         id=t.id,
         number=format_number(t.number),
