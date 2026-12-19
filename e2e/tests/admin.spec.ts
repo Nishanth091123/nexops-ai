@@ -75,3 +75,33 @@ test('administration screens: users, roles, departments, categories, SLA, integr
   const options = await page.getByLabel('Subcategory', { exact: true }).locator('option').allTextContents()
   expect(options).not.toContain(`Headset ${s}`)
 })
+
+test('assignment groups: create with members, rename, delete', async ({ signIn }) => {
+  const s = stamp()
+  const page = await signIn(ADMIN)
+  await page.goto('/admin/groups')
+  await expect(page.getByText('Desktop Support')).toBeVisible()
+  await page.getByRole('button', { name: 'New group' }).click()
+  const d = page.getByRole('dialog')
+  await d.getByLabel('Name').fill(`Cloud Ops ${s}`)
+  await d.getByLabel('Description (optional)').fill('AWS and Azure tenants')
+  await d.getByLabel('Arjun Mehta').check()
+  await expect(d.getByLabel('Karthik Subramanian')).toHaveCount(0) // employees cannot be members
+  await d.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText(`Group Cloud Ops ${s} created.`)).toBeVisible()
+  const row = page.getByRole('listitem').filter({ hasText: `Cloud Ops ${s}` })
+  await expect(row.getByText('Arjun Mehta')).toBeVisible()
+
+  await page.getByRole('button', { name: `Edit Cloud Ops ${s}` }).click()
+  await page.getByRole('dialog').getByLabel('Name').fill(`Cloud Platform ${s}`)
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText(`Group Cloud Platform ${s} updated.`)).toBeVisible()
+
+  await page.getByRole('button', { name: `Delete Cloud Platform ${s}` }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete group' }).click()
+  await expect(page.getByText(`Group Cloud Platform ${s} deleted.`)).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ hasText: `Cloud Platform ${s}` })).toHaveCount(0)
+
+  await page.goto('/admin/audit')
+  await expect(page.getByText('assignment group: deleted').first()).toBeVisible()
+})

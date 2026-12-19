@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
+from nexops.core import blobs
 from nexops.core.config import Settings
 from nexops.core.errors import PayloadTooLarge, UnsupportedMediaType
 
@@ -109,10 +110,12 @@ class LocalStorage:
         path = self.path_for(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+        blobs.save(key, data)
         return StoredFile(key, name, types[kind][0], len(data), hashlib.sha256(data).hexdigest())
 
     def path_for(self, key: str) -> Path:
         path = (self.root / key).resolve()
         if self.root not in path.parents:
             raise ValueError("storage key escapes the storage root")
+        blobs.ensure_local(key, path)
         return path

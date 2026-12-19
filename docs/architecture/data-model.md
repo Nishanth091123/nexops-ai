@@ -13,7 +13,7 @@ migrations in `backend/migrations/versions/`. A migration test fails if the two 
   as hashes, integrations only as `secret_refs` (names of environment variables).
 - Rows created by the synthetic generator carry `is_synthetic = true`.
 
-## Tables (41)
+## Tables (45)
 
 | Area | Tables |
 |---|---|
@@ -22,8 +22,8 @@ migrations in `backend/migrations/versions/`. A migration test fails if the two 
 | SLA | `sla_policies` (per tenant and priority); SLA timestamps and breach flag live on `tickets` |
 | Knowledge base | `kb_categories`, `kb_articles`, `kb_documents`, `kb_chunks` (`vector(384)` + generated `tsvector`), `kb_feedback` |
 | AI platform | `prompt_versions`, `llm_usage`, `ai_conversations`, `ai_messages`, `ai_suggestions`, `ticket_embeddings`, `model_versions`, `incident_predictions` |
-| Automation | `automation_workflows`, `approval_requests`, `workflow_executions`, `execution_steps`, `integrations` |
-| Platform | `audit_logs`, `notifications`, `tenant_settings` |
+| Automation | `automation_workflows`, `approval_requests`, `workflow_executions`, `execution_steps`, `integrations`; simulated environment (labelled, no real systems): `sim_accounts`, `sim_hosts`, `sim_printers` |
+| Platform | `audit_logs`, `notifications`, `tenant_settings`, `stored_blobs` (checksum-verified copies of uploads and model files when `STORAGE_BACKEND=database`) |
 
 ## Integrity rules enforced in the database
 - `audit_logs` is append-only: a trigger rejects UPDATE and DELETE.

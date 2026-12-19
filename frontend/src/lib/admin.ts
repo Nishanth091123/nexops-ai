@@ -1,12 +1,13 @@
 import { dateTime } from './format'
 import type { IntegrationStatus, PermissionInfo, Priority, SlaPolicy } from './types'
-import { BrainCircuit, Building2, FolderTree, KeyRound, PlugZap, ScrollText, Timer, Users } from 'lucide-react'
+import { BrainCircuit, Building2, FolderTree, KeyRound, PlugZap, ScrollText, Timer, Users, UsersRound } from 'lucide-react'
 
 export const ADMIN_SECTIONS = [
   { to: '/admin/users', label: 'Users', icon: Users, permission: 'user.manage' },
   { to: '/admin/roles', label: 'Roles', icon: KeyRound, permission: 'role.manage' },
   { to: '/admin/departments', label: 'Departments', icon: Building2, permission: 'department.manage' },
   { to: '/admin/categories', label: 'Categories', icon: FolderTree, permission: 'category.manage' },
+  { to: '/admin/groups', label: 'Assignment groups', icon: UsersRound, permission: 'category.manage' },
   { to: '/admin/sla', label: 'SLA policies', icon: Timer, permission: 'sla.configure' },
   { to: '/admin/integrations', label: 'Integrations', icon: PlugZap, permission: 'settings.manage' },
   { to: '/admin/models', label: 'ML models', icon: BrainCircuit, permission: 'ai.configure' },

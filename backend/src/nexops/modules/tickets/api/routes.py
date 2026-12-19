@@ -341,5 +341,8 @@ def list_groups(p: StaffReader, db: DbSession) -> list[AssignmentGroupOut]:
     for gid, uid, name in members:
         by_group.setdefault(gid, []).append(UserRef(id=uid, full_name=name))
     return [
-        AssignmentGroupOut(id=g.id, name=g.name, members=by_group.get(g.id, [])) for g in groups
+        AssignmentGroupOut(
+            id=g.id, name=g.name, description=g.description, members=by_group.get(g.id, [])
+        )
+        for g in groups
     ]

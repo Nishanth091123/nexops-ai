@@ -99,7 +99,7 @@ export interface Category {
   subcategories: Subcategory[]
 }
 export interface Subcategory extends CategoryRef { is_active: boolean; default_group_id: string | null }
-export interface AssignmentGroup { id: string; name: string; members: UserRef[] }
+export interface AssignmentGroup { id: string; name: string; description?: string | null; members: UserRef[] }
 
 export interface Kpi { value: number | null; previous: number | null; unit: 'count' | 'percent' | 'hours' | 'score' }
 export interface DashboardSummary {

@@ -190,4 +190,5 @@ class CategoryOut(BaseModel):
 class AssignmentGroupOut(BaseModel):
     id: uuid.UUID
     name: str
+    description: str | None = None
     members: list[UserRef]

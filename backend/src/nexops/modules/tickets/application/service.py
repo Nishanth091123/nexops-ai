@@ -204,6 +204,9 @@ def _users_with_permission(db: Session, tenant_id: uuid.UUID, code: str) -> list
     )
 
 
+users_with_permission = _users_with_permission  # used by the admin group endpoints
+
+
 def _category(
     db: Session,
     tenant_id: uuid.UUID,

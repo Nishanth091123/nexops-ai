@@ -239,6 +239,14 @@ function EditUserDialog({ user, roleOptions, onClose }: { user: User; roleOption
     },
     onError: (err) => setError(errorMessage(err)),
   })
+  const resend = useMutation({
+    mutationFn: () => api.post<User>(`/users/${user.id}/invitations`),
+    onSuccess: () => {
+      toast.success(`A new invitation was sent to ${user.email}. Earlier links no longer work.`)
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
+    },
+    onError: (err) => setError(errorMessage(err)),
+  })
 
   return (
     <Dialog
@@ -247,6 +255,11 @@ function EditUserDialog({ user, roleOptions, onClose }: { user: User; roleOption
       title={`Edit ${user.full_name}`}
       footer={
         <>
+          {user.status === 'invited' && (
+            <Button variant="secondary" className="mr-auto" disabled={resend.isPending} onClick={() => resend.mutate()}>
+              <MailPlus className="size-4" /> {resend.isPending ? 'Sending…' : 'Resend invitation'}
+            </Button>
+          )}
           {user.status !== 'invited' && !isSelf && (
             <Button
               variant={user.status === 'disabled' ? 'secondary' : 'danger'}
@@ -282,7 +295,7 @@ function EditUserDialog({ user, roleOptions, onClose }: { user: User; roleOption
           )}
         </Field>
         <RolePicker options={roleOptions} value={roles} onChange={setRoles} />
-        {user.status === 'invited' && <p className="text-xs text-text-muted">This person has not accepted the invitation yet.</p>}
+        {user.status === 'invited' && <p className="text-xs text-text-muted">This person has not accepted the invitation yet. Resending emails a new link and makes the old one stop working.</p>}
         {isSelf && <p className="text-xs text-text-muted">You cannot disable your own account or remove your own administrator role.</p>}
       </div>
     </Dialog>

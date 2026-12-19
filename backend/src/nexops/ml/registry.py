@@ -20,6 +20,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from nexops.ai_platform.models import ModelVersion
+from nexops.core import blobs
 from nexops.core.config import Settings, get_settings
 
 log = structlog.get_logger(__name__)
@@ -62,6 +63,7 @@ def register(
     path = Path(settings.model_dir) / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(payload, path)
+    blobs.save(f"models/{rel.as_posix()}", path.read_bytes())
     if promote:
         db.execute(
             update(ModelVersion)
@@ -105,6 +107,8 @@ def production(db: Session, name: str, settings: Settings | None = None) -> Load
         rel, _, checksum = row.artifact_uri.partition("#sha256=")
         root = Path(settings.model_dir).resolve()
         path = (root / rel).resolve()
+        if path.is_relative_to(root):
+            blobs.ensure_local(f"models/{rel}", path)
         if not path.is_relative_to(root) or not path.is_file():
             log.warning("model_artifact_missing", model=name, version=row.version)
             return None

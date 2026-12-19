@@ -88,3 +88,39 @@ test('an admin invites a new hire who activates the account from the email', asy
   await page.getByRole('button', { name: 'Activate account' }).click()
   await expect(page.getByRole('alert')).toBeVisible()
 })
+
+test('an admin resends an invitation; only the newest link works', async ({ signIn, page }) => {
+  const admin = await signIn(ADMIN)
+  const s = stamp()
+  const email = `resend${s}@demo.example.com`
+  const name = `Resend Hire ${s}`
+  await admin.goto('/admin/users')
+  await admin.getByRole('button', { name: 'Invite user' }).click()
+  const d = admin.getByRole('dialog')
+  await d.getByLabel('Work email').fill(email)
+  await d.getByLabel('Full name').fill(name)
+  await d.getByRole('button', { name: 'Send invitation' }).click()
+  await expect(admin.getByText(email).first()).toBeVisible()
+  const firstLink = await latestEmailLink(email, '/accept-invite')
+
+  await admin.getByRole('button', { name: `Edit ${name}` }).click()
+  await admin.getByRole('dialog').getByRole('button', { name: 'Resend invitation' }).click()
+  await expect(admin.getByText(`A new invitation was sent to ${email}`)).toBeVisible()
+  let secondLink = firstLink
+  for (let i = 0; i < 20 && secondLink === firstLink; i++) secondLink = await latestEmailLink(email, '/accept-invite')
+  expect(secondLink).not.toEqual(firstLink)
+
+  const pw = `Welcome-${s}-Again!`
+  const activate = async (link: string) => {
+    await page.goto(link)
+    await page.getByLabel('Full name').fill(name)
+    await page.getByLabel('Password', { exact: true }).fill(pw)
+    await page.getByLabel('Confirm password').fill(pw)
+    await page.getByRole('button', { name: 'Activate account' }).click()
+  }
+  await activate(firstLink)
+  await expect(page.getByRole('alert')).toBeVisible()
+  await activate(secondLink)
+  await page.waitForURL((u) => !u.pathname.startsWith('/accept-invite'))
+  await expect(page.getByText(name).first()).toBeVisible()
+})

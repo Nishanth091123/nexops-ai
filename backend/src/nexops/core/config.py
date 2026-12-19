@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -117,6 +118,9 @@ class Settings(BaseSettings):
 
     # Uploads
     storage_dir: str = "./var/storage"
+    # "local": files only on disk. "database": also copied to PostgreSQL and restored on demand,
+    # for hosts with a disk that is wiped on restart (Render free plan).
+    storage_backend: Literal["local", "database"] = "local"
     max_upload_mb: int = 20
 
     # Development seed only (python -m nexops.seed --demo).

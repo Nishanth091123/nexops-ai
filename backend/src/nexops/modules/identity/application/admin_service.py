@@ -124,18 +124,9 @@ def invite_user(db: Session, settings: Settings, actor: User, body: InviteReques
         department_id=dept.id if dept else None,
         roles=roles,
     )
-    token = new_opaque_token()
     db.add(user)
     db.flush()
-    db.add(
-        Invitation(
-            tenant_id=actor.tenant_id,
-            user_id=user.id,
-            invited_by_id=actor.id,
-            token_hash=hash_token(token),
-            expires_at=datetime.now(UTC) + timedelta(days=settings.invitation_days),
-        )
-    )
+    token = _new_invitation(db, settings, actor, user)
     audit.record(
         db,
         tenant_id=actor.tenant_id,
@@ -146,15 +137,67 @@ def invite_user(db: Session, settings: Settings, actor: User, body: InviteReques
         after={"email": email, "roles": sorted(body.role_keys)},
     )
     db.commit()
+    _send_invitation(settings, actor, user, token)
+    return user
+
+
+def resend_invitation(db: Session, settings: Settings, actor: User, user_id: uuid.UUID) -> User:
+    """Send a fresh invitation link; every earlier link for this user stops working."""
+    user = get_user(db, actor.tenant_id, user_id)
+    if user.status != "invited":
+        raise Conflict(
+            "Only users who have not accepted their invitation yet can get a new one.",
+            code="not_invited",
+        )
+    now = datetime.now(UTC)
+    revoked = 0
+    for old in db.scalars(
+        select(Invitation).where(
+            Invitation.user_id == user.id,
+            Invitation.accepted_at.is_(None),
+            Invitation.expires_at > now,
+        )
+    ):
+        old.expires_at = now
+        revoked += 1
+    token = _new_invitation(db, settings, actor, user)
+    audit.record(
+        db,
+        tenant_id=actor.tenant_id,
+        actor_id=actor.id,
+        action="user.invitation_resent",
+        entity_type="user",
+        entity_id=user.id,
+        after={"email": user.email, "previous_links_revoked": revoked},
+    )
+    db.commit()
+    _send_invitation(settings, actor, user, token)
+    return user
+
+
+def _new_invitation(db: Session, settings: Settings, actor: User, user: User) -> str:
+    token = new_opaque_token()
+    db.add(
+        Invitation(
+            tenant_id=actor.tenant_id,
+            user_id=user.id,
+            invited_by_id=actor.id,
+            token_hash=hash_token(token),
+            expires_at=datetime.now(UTC) + timedelta(days=settings.invitation_days),
+        )
+    )
+    return token
+
+
+def _send_invitation(settings: Settings, actor: User, user: User, token: str) -> None:
     link = f"{settings.frontend_url.rstrip('/')}/accept-invite?token={token}"
     send_email(
-        email,
+        user.email,
         "You are invited to NexOps AI",
         f"Hello {user.full_name},\n\n{actor.full_name} invited you to NexOps AI. Set your password "
         f"within {settings.invitation_days} days using this link:\n{link}\n",
         settings,
     )
-    return user
 
 
 def update_user(

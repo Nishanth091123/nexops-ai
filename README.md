@@ -3,14 +3,16 @@
 An AI-assisted IT Service Management platform: ticketing with SLAs, AI triage, a
 knowledge-base Copilot with citations, SLA-breach prediction, and approval-gated automation.
 
-> **Status: in development (Day 6 of 7).** Sign-in, roles, the full ticket lifecycle with SLAs,
+> **Status: core product complete (Day 7 of 7); deployment is prepared later.** Sign-in, roles, the full ticket lifecycle with SLAs,
 > notifications, audit log, a live dashboard, the administration area, the knowledge base, AI triage,
 > the RAG Copilot, trained ML models (ticket classifier, SLA-breach risk) and approval-gated
 > automation work end to end. LLM features need an API key (Gemini, or any OpenAI-compatible
 > model); without one they show *Not configured*. Models are trained on synthetic data, and
 > automation acts on a labelled simulated IT environment, not real systems. Day 6 added security
-> hardening, a 73-test security suite, a 21-test Playwright browser suite and an OWASP ZAP scan:
-> see the [security report](docs/security/report.md). See [What works today](#what-works-today).
+> hardening, a 73-test security suite, a Playwright browser suite and an OWASP ZAP scan:
+> see the [security report](docs/security/report.md). Day 7 added assignment-group management,
+> resending invitations, and a database storage option so uploads and models survive hosts whose
+> disk is wiped on restart. See [What works today](#what-works-today).
 
 ## Principles
 - **No fake features.** A feature is listed as working only after it is implemented and tested.
@@ -39,7 +41,7 @@ and a React + TypeScript frontend. Details: [overview](docs/architecture/overvie
 ## What works today
 | Area | State |
 |---|---|
-| Database schema (41 tables), Alembic migration, DB-level safety rules | Done, tested against real Postgres + pgvector |
+| Database schema (45 tables), Alembic migration, DB-level safety rules | Done, tested against real Postgres + pgvector |
 | OpenAPI 3.1 contract, permission per operation | Done, implemented routes are contract-tested |
 | Auth: Argon2id, 15-min JWT + rotating refresh cookie (reuse detection), CSRF, lockout, rate limits, password reset, invitations, session list/revoke | Done, tested |
 | RBAC: Employee, IT Engineer, IT Admin; permission checked on every endpoint (test enumerates all routes) | Done, tested |
@@ -47,9 +49,9 @@ and a React + TypeScript frontend. Details: [overview](docs/architecture/overvie
 | SLA policies per priority (24x7), pause while waiting on user, at-risk / breached / met states | Done, tested |
 | Append-only audit log (DB trigger) with filters; in-app notifications with live updates (SSE) | Done, tested |
 | Dashboard API (KPIs vs previous period, trends, categories, workload, activity) and CSV export (formula-injection safe) | Done, tested; values computed live from the database |
-| Admin API: users, roles, departments, categories, SLA policies, integration status | Done, tested |
+| Admin API: users, roles, departments, categories, assignment groups (members must be IT staff; a group with open tickets cannot be deleted), SLA policies, integration status, resend invitation (old links stop working) | Done, tested |
 | Screens: sign-in, forgot/reset password, accept invitation, dashboard, ticket list, new ticket, ticket detail, profile & sessions | Done, tested in a real browser against the seeded API |
-| Administration screens: users and invitations, roles and permissions, departments, categories, SLA policies, integration status with live test, audit log with change diff | Done, tested in a real browser (Playwright, `e2e/`) |
+| Administration screens: users, invitations and resending them, roles and permissions, departments, categories, assignment groups and their members, SLA policies, integration status with live test, audit log with change diff | Done, tested in a real browser (Playwright, `e2e/`) |
 | Synthetic ticket generator and demo seed (labelled `is_synthetic`, *Synthetic data* badge) | Done, tested |
 | Health/readiness API, Docker images, Compose stack, CI | Done |
 | LLM gateway: Gemini REST then OpenAI-compatible fallback, PII redaction before sending, timeouts, retries, structured JSON output, versioned prompts, one usage row per call (`GET /admin/ai-usage`) | Done, tested with mocked HTTP; **not yet run against a live Gemini key** |
@@ -64,9 +66,10 @@ and a React + TypeScript frontend. Details: [overview](docs/architecture/overvie
 | Copilot action proposals: the model may pick one catalogue workflow; the server validates it; the user must click *Submit for approval* | Done, tested with the scripted test double |
 | Security hardening: general per-IP and per-user rate limits, request-size limits, strict request schemas (unknown fields refused), `no-store` API caching, spoof-proof client IP behind proxies, prompt data-block escaping, hardened nginx headers/CSP, production config checks | Done, tested ([security report](docs/security/report.md)) |
 | Security test suite: generated role x endpoint matrix, IDOR and cross-tenant probes, SQL/NUL/XSS injection, mass assignment, upload abuse, token forgery, CSRF, rate limits, LLM red-team (hostile model output, prompt injection, PII) | Done: 73 tests, all passing |
-| Playwright end-to-end suite (21 tests) on a freshly built, seeded stack: auth flows, full ticket lifecycle across roles, RBAC, browser XSS, KB + Copilot, automation approvals, ML, admin | Done, all passing; also runs in CI |
+| Playwright end-to-end suite (23 tests) on a freshly built, seeded stack: auth flows, full ticket lifecycle across roles, RBAC, browser XSS, KB + Copilot, automation approvals, ML, admin | Done, all passing; also runs in CI |
 | Scans: Bandit, pip-audit, npm audit, gitleaks, OWASP ZAP authenticated active scan | Done: no open High findings (see report); all run in CI |
-| Deployment (Render + Neon + Cloudflare Pages) | Planned: Day 7 |
+| File storage: local disk, or `STORAGE_BACKEND=database` which also keeps every upload and model artifact in Postgres (`stored_blobs`) and restores it, checksum-verified, when the disk was wiped | Done, tested (wiped-disk and tampered-copy tests) |
+| Deployment (Render + Neon + Cloudflare Pages) | On hold by the project owner's choice; done as the last step |
 
 Until `make train` has run, `sla_risk_score` is `null`, triage uses the LLM only, and
 `GET /predictions/sla-risk` answers `model_state: not_trained`; nothing is filled with made-up values. Integrations without keys
@@ -143,6 +146,11 @@ Production refuses to start with the development JWT secret or a localhost datab
 ML: `MODEL_DIR` holds trained artifacts (each is checksum-verified before loading),
 `MLFLOW_TRACKING_URI` (default a local SQLite file, `off` to disable; needs `uv sync --extra ml`),
 `SLA_RISK_THRESHOLD` (0.3, chosen on the test split). Automation: `APPROVAL_TTL_HOURS` (24).
+
+Storage: `STORAGE_DIR` (local files) and `STORAGE_BACKEND` (`local`, or `database` for hosts
+whose disk is wiped on every restart, such as free container plans). With `database`, files are
+still read from disk; a missing file is restored from Postgres first, and a copy whose checksum no
+longer matches is refused.
 
 ## Synthetic data
 `make seed-csv` writes about 6,600 synthetic tickets covering 180 days, with weekday and

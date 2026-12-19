@@ -257,6 +257,21 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationError" }
+  /users/{user_id}/invitations:
+    post:
+      tags: [Users]
+      operationId: resendInvitation
+      x-permission: user.manage
+      summary: Email a new invitation link to a user who has not accepted yet. Earlier links stop working.
+      parameters: [{ $ref: "#/components/parameters/UserId" }]
+      responses:
+        "201":
+          description: New invitation sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /users/{user_id}:
     get:
       tags: [Users]
@@ -1565,6 +1580,57 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Category" }
+  /admin/assignment-groups:
+    post:
+      tags: [Admin]
+      operationId: createAssignmentGroup
+      x-permission: category.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssignmentGroupInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssignmentGroup" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /admin/assignment-groups/{group_id}:
+    patch:
+      tags: [Admin]
+      operationId: updateAssignmentGroup
+      x-permission: category.manage
+      summary: Rename, describe or replace the member list (members must be active IT staff).
+      parameters:
+        - { name: group_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssignmentGroupPatch" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssignmentGroup" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Admin]
+      operationId: deleteAssignmentGroup
+      x-permission: category.manage
+      summary: Delete a group with no open tickets (409 group_in_use otherwise).
+      parameters:
+        - { name: group_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /admin/integrations:
     get:
       tags: [Admin]
@@ -2030,7 +2096,23 @@ components:
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        description: { type: [string, "null"] }
         members: { type: array, items: { $ref: "#/components/schemas/UserRef" } }
+    AssignmentGroupInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: [string, "null"], maxLength: 2000 }
+        member_ids: { type: array, maxItems: 200, items: { type: string, format: uuid } }
+    AssignmentGroupPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: [string, "null"], maxLength: 2000 }
+        member_ids: { type: array, maxItems: 200, items: { type: string, format: uuid } }
 
     # Ticket Intelligence
     ClassificationFields:

@@ -22,6 +22,7 @@ const UsersPage = lazy(() => import('./pages/admin/UsersPage').then((m) => ({ de
 const RolesPage = lazy(() => import('./pages/admin/RolesPage').then((m) => ({ default: m.RolesPage })))
 const DepartmentsPage = lazy(() => import('./pages/admin/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })))
 const CategoriesPage = lazy(() => import('./pages/admin/CategoriesPage').then((m) => ({ default: m.CategoriesPage })))
+const GroupsPage = lazy(() => import('./pages/admin/GroupsPage').then((m) => ({ default: m.GroupsPage })))
 const SlaPage = lazy(() => import('./pages/admin/SlaPage').then((m) => ({ default: m.SlaPage })))
 const IntegrationsPage = lazy(() => import('./pages/admin/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })))
 const ModelsPage = lazy(() => import('./pages/admin/ModelsPage').then((m) => ({ default: m.ModelsPage })))
@@ -75,6 +76,7 @@ export const router = createBrowserRouter([
           { path: 'roles', element: <RequirePermission permission="role.manage"><RolesPage /></RequirePermission> },
           { path: 'departments', element: <RequirePermission permission="department.manage"><DepartmentsPage /></RequirePermission> },
           { path: 'categories', element: <RequirePermission permission="category.manage"><CategoriesPage /></RequirePermission> },
+          { path: 'groups', element: <RequirePermission permission="category.manage"><GroupsPage /></RequirePermission> },
           { path: 'sla', element: <RequirePermission permission="sla.configure"><SlaPage /></RequirePermission> },
           { path: 'integrations', element: <RequirePermission permission="settings.manage"><IntegrationsPage /></RequirePermission> },
           { path: 'models', element: <RequirePermission permission="ai.configure"><ModelsPage /></RequirePermission> },

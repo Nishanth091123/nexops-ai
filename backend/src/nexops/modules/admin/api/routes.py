@@ -1,4 +1,4 @@
-"""/admin/* endpoints for SLA policies, categories and integrations."""
+"""/admin/* endpoints for SLA policies, categories, assignment groups and integrations."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
@@ -17,10 +17,19 @@ from nexops.core.errors import Conflict, NotFound, ValidationFailed
 from nexops.core.invariants import present
 from nexops.modules.admin.application import integrations
 from nexops.modules.audit.application import service as audit
-from nexops.modules.tickets.api.routes import category_tree
-from nexops.modules.tickets.api.schemas import CategoryOut
-from nexops.modules.tickets.domain.constants import Priority
-from nexops.modules.tickets.infrastructure.models import AssignmentGroup, SlaPolicy, TicketCategory
+from nexops.modules.tickets.api.routes import category_tree, list_groups
+from nexops.modules.tickets.api.schemas import AssignmentGroupOut, CategoryOut
+from nexops.modules.tickets.application.service import users_with_permission
+from nexops.modules.tickets.domain.constants import OPEN_STATUSES, Priority
+from nexops.modules.tickets.infrastructure.models import (
+    AssignmentGroup,
+    SlaPolicy,
+    Ticket,
+    TicketCategory,
+    assignment_group_members,
+)
+
+OPEN_STATUS_VALUES = tuple(s.value for s in OPEN_STATUSES)
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 SlaAdmin = Annotated[Principal, Depends(require("sla.configure"))]
@@ -341,3 +350,165 @@ def list_prompts(p: AiAdmin, db: DbSession) -> list[PromptOut]:
         )
         for r in rows
     ]
+
+
+# ------------------------------------------------------------------ assignment groups
+# Groups are routing configuration, like categories (a category's default_group_id points at
+# one), so they share the category.manage permission.
+
+
+class AssignmentGroupInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+    member_ids: list[uuid.UUID] = Field(default_factory=list, max_length=200)
+
+
+class AssignmentGroupPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+    member_ids: list[uuid.UUID] | None = Field(default=None, max_length=200)
+
+
+def _group_out(db: DbSession, p: Principal, group_id: uuid.UUID) -> AssignmentGroupOut:
+    for g in list_groups(p, db):
+        if g.id == group_id:
+            return g
+    raise NotFound("Assignment group not found.")
+
+
+def _own_group(db: DbSession, p: Principal, group_id: uuid.UUID) -> AssignmentGroup:
+    group = db.get(AssignmentGroup, group_id)
+    if group is None or group.tenant_id != p.tenant_id:
+        raise NotFound("Assignment group not found.")
+    return group
+
+
+def _member_ids(db: DbSession, group_id: uuid.UUID) -> list[str]:
+    rows = db.scalars(
+        select(assignment_group_members.c.user_id).where(
+            assignment_group_members.c.group_id == group_id
+        )
+    )
+    return sorted(str(u) for u in rows)
+
+
+def _set_members(db: DbSession, p: Principal, group_id: uuid.UUID, ids: list[uuid.UUID]) -> None:
+    wanted = set(ids)
+    staff = set(users_with_permission(db, p.tenant_id, "ticket.update"))
+    if not wanted <= staff:
+        raise ValidationFailed(
+            "Members must be active IT staff (users who can work on tickets).",
+            details=[
+                {"field": "member_ids", "issue": f"not IT staff: {u}"}
+                for u in sorted(str(x) for x in wanted - staff)
+            ],
+        )
+    db.execute(
+        assignment_group_members.delete().where(assignment_group_members.c.group_id == group_id)
+    )
+    if wanted:
+        db.execute(
+            assignment_group_members.insert(),
+            [{"group_id": group_id, "user_id": u} for u in wanted],
+        )
+
+
+@router.post(
+    "/assignment-groups",
+    operation_id="createAssignmentGroup",
+    status_code=status.HTTP_201_CREATED,
+)
+def create_group(body: AssignmentGroupInput, p: CategoryAdmin, db: DbSession) -> AssignmentGroupOut:
+    group = AssignmentGroup(
+        tenant_id=p.tenant_id, name=body.name.strip(), description=body.description
+    )
+    db.add(group)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise Conflict("A group with this name already exists.", code="group_exists") from exc
+    _set_members(db, p, group.id, body.member_ids)
+    audit.record(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="assignment_group.created",
+        entity_type="assignment_group",
+        entity_id=group.id,
+        after={"name": group.name, "members": _member_ids(db, group.id)},
+    )
+    db.commit()
+    return _group_out(db, p, group.id)
+
+
+@router.patch("/assignment-groups/{group_id}", operation_id="updateAssignmentGroup")
+def update_group(
+    group_id: uuid.UUID, body: AssignmentGroupPatch, p: CategoryAdmin, db: DbSession
+) -> AssignmentGroupOut:
+    group = _own_group(db, p, group_id)
+    fields = body.model_fields_set
+    if not fields:
+        raise ValidationFailed("Give a name, a description or member_ids to change.")
+    before = {"name": group.name, "members": _member_ids(db, group.id)}
+    if "name" in fields:
+        if body.name is None:
+            raise ValidationFailed(
+                "The name cannot be empty.", details=[{"field": "name", "issue": "required"}]
+            )
+        group.name = body.name.strip()
+    if "description" in fields:
+        group.description = body.description
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise Conflict("A group with this name already exists.", code="group_exists") from exc
+    if "member_ids" in fields and body.member_ids is not None:
+        _set_members(db, p, group.id, body.member_ids)
+    audit.record(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="assignment_group.updated",
+        entity_type="assignment_group",
+        entity_id=group.id,
+        before=before,
+        after={"name": group.name, "members": _member_ids(db, group.id)},
+    )
+    db.commit()
+    return _group_out(db, p, group.id)
+
+
+@router.delete(
+    "/assignment-groups/{group_id}",
+    operation_id="deleteAssignmentGroup",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_group(group_id: uuid.UUID, p: CategoryAdmin, db: DbSession) -> Response:
+    group = _own_group(db, p, group_id)
+    open_count = db.scalar(
+        select(func.count())
+        .select_from(Ticket)
+        .where(Ticket.assignment_group_id == group.id, Ticket.status.in_(OPEN_STATUS_VALUES))
+    )
+    if open_count:
+        raise Conflict(
+            f"{open_count} open ticket(s) are still assigned to this group. "
+            "Move them to another group first.",
+            code="group_in_use",
+        )
+    audit.record(
+        db,
+        tenant_id=p.tenant_id,
+        actor_id=p.id,
+        action="assignment_group.deleted",
+        entity_type="assignment_group",
+        entity_id=group.id,
+        before={"name": group.name, "members": _member_ids(db, group.id)},
+    )
+    db.delete(group)  # closed tickets and category defaults keep working (FK is SET NULL)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

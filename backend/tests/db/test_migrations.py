@@ -75,6 +75,9 @@ def test_every_business_table_has_tenant_id(migrated: Engine) -> None:
         "prompt_versions",
         "model_versions",
         "alembic_version",
+        # Byte copies of stored files, addressed by storage key. Access is checked on the owning
+        # row (attachment, KB document, model version), which carries the tenant.
+        "stored_blobs",
     }
     with migrated.connect() as conn:
         insp = sa.inspect(conn)

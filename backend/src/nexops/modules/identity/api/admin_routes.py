@@ -68,6 +68,19 @@ def invite_user(
     return user_out(user)
 
 
+@router.post(
+    "/users/{user_id}/invitations",
+    operation_id="resendInvitation",
+    tags=["Users"],
+    status_code=status.HTTP_201_CREATED,
+)
+def resend_invitation(
+    user_id: uuid.UUID, principal: UserManager, db: DbSession, settings: AppSettings
+) -> UserOut:
+    """Email a new invitation link to a user who has not accepted yet; old links stop working."""
+    return user_out(admin_service.resend_invitation(db, settings, principal.user, user_id))
+
+
 @router.get("/users/{user_id}", operation_id="getUser", tags=["Users"])
 def get_user(user_id: uuid.UUID, principal: UserManager, db: DbSession) -> UserOut:
     return user_out(admin_service.get_user(db, principal.tenant_id, user_id))
