@@ -139,6 +139,69 @@ def test_trained_models_power_triage_and_sla_risk(
     assert all(t["sla_risk_score"] is None for t in own)
 
 
+def test_new_tickets_are_auto_routed_from_their_text(
+    trained: list[Any], login: Callable[..., Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No category chosen: the trained classifier picks category, team and engineer, labelled."""
+    from nexops.core.config import get_settings
+
+    emp, admin = login(EMPLOYEE), login(ADMIN)
+    cats = {c["name"]: c for c in admin.get("/ticket-categories").json()}
+    t = emp.post(
+        "/tickets",
+        json={
+            "title": "Printer is jammed",
+            "description": "The office printer jams on every page and shows a paper jam error.",
+        },
+    ).json()
+    assert t["category"]["name"] == "Hardware"
+    assert t["category_set_by"] == "auto"
+    assert t["assignment_group"]["name"] != "Service Desk"
+    expected_groups = {cats["Hardware"]["default_group_id"]} | {
+        s["default_group_id"] for s in cats["Hardware"]["subcategories"]
+    }
+    assert t["assignment_group"]["id"] in expected_groups
+    history = admin.get(f"/tickets/{t['id']}/history").json()
+    routed = next(h for h in history if h["event"] == "auto_routed")
+    assert routed["actor_type"] == "ai" and routed["new_value"].startswith("Hardware")
+    assert "%" in routed["new_value"]  # the confidence is shown, never hidden
+    assert any(h["event"] == "assigned" for h in history)  # a person in that team owns it
+
+    # Staff can correct it; the correction is marked as a human decision.
+    fixed = admin.patch(f"/tickets/{t['id']}", json={"category_id": cats["Network"]["id"]})
+    assert fixed.status_code == 200, fixed.text
+    assert fixed.json()["category_set_by"] == "human"
+
+    # A category chosen by the employee is never overridden.
+    chosen = emp.post(
+        "/tickets",
+        json={
+            "title": "Printer is jammed",
+            "description": "Paper jam again.",
+            "category_id": cats["Software"]["id"],
+        },
+    ).json()
+    assert chosen["category"]["name"] == "Software" and chosen["category_set_by"] == "human"
+
+    # Not confident enough: nothing is guessed, the Service Desk triages it.
+    monkeypatch.setenv("AUTO_ROUTE_MIN_CONFIDENCE", "0.999")
+    get_settings.cache_clear()
+    unsure = emp.post(
+        "/tickets", json={"title": "Question", "description": "Who do I ask about this?"}
+    ).json()
+    assert unsure["category"] is None and unsure["category_set_by"] is None
+    assert unsure["assignment_group"]["name"] == "Service Desk"
+
+    # Switched off: same as before auto-routing existed.
+    monkeypatch.setenv("AUTO_ROUTE_MIN_CONFIDENCE", "0.45")
+    monkeypatch.setenv("AUTO_ROUTE", "false")
+    get_settings.cache_clear()
+    off = emp.post(
+        "/tickets", json={"title": "Printer is jammed", "description": "Paper jam on every page."}
+    ).json()
+    assert off["category"] is None and off["assignment_group"]["name"] == "Service Desk"
+
+
 def test_tampered_model_file_is_refused(trained: list[Any]) -> None:
     from nexops.core.config import get_settings
     from nexops.ml import registry

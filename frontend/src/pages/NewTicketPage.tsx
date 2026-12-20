@@ -123,7 +123,7 @@ export function NewTicketPage() {
             {(p) => <Textarea {...p} rows={6} placeholder="What happened, what you tried, and how it affects your work." {...register('description')} />}
           </Field>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Category" hint="Optional. IT reviews it during triage.">
+            <Field label="Category" hint="Not sure? Leave it empty. NexOps AI reads your description and sends it to the right team.">
               {(p) => (
                 <Select {...p} {...register('category_id', { onChange: () => setValue('subcategory_id', '') })}>
                   <option value="">Not sure</option>

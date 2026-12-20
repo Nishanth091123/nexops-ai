@@ -9,6 +9,8 @@ if (!PASSWORD) throw new Error('Set DEMO_PASSWORD (the SEED_DEMO_PASSWORD for th
 export const ADMIN = 'priya.raman@demo.example.com'
 export const ENGINEER = 'arjun.mehta@demo.example.com'
 export const ENGINEER_2 = 'kavya.iyer@demo.example.com'
+/** Network Operations engineer: VPN tickets are auto-routed to this team. */
+export const NETWORK_ENGINEER = 'vikram.singh@demo.example.com'
 export const EMPLOYEE = 'karthik.subramanian@demo.example.com'
 export const EMPLOYEE_2 = 'neha.sharma@demo.example.com'
 

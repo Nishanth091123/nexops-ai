@@ -99,6 +99,9 @@ class Settings(BaseSettings):
     jobs_eager: bool = False
     # New tickets go to the least-loaded engineer of the category's assignment group.
     auto_assign: bool = True
+    # Route tickets without a category from their text (trained classifier, no API key needed).
+    auto_route: bool = True
+    auto_route_min_confidence: float = 0.45
 
     # Email (empty = reset/invitation links go to the labelled dev mailbox)
     smtp_host: str | None = None

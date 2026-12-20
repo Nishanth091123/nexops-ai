@@ -66,7 +66,7 @@ export interface TicketDetail extends TicketSummary {
   source: string
   subcategory: CategoryRef | null
   urgency_score: number | null
-  category_set_by: 'ai' | 'human' | null
+  category_set_by: 'ai' | 'auto' | 'human' | null
   priority_set_by: 'ai' | 'human' | null
   response_due_at: string | null
   first_response_at: string | null

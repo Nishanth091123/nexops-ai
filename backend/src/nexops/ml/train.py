@@ -391,7 +391,21 @@ def main() -> None:  # pragma: no cover - CLI wrapper
     parser.add_argument(
         "--report", type=Path, default=None, help="write a Markdown evaluation report"
     )
+    parser.add_argument(
+        "--if-missing",
+        action="store_true",
+        help="do nothing when production models already exist (used by start-api scripts)",
+    )
     args = parser.parse_args()
+    if args.if_missing:
+        from nexops.db.session import get_sessionmaker
+        from nexops.ml.registry import production
+
+        with get_sessionmaker()() as db:
+            if production(db, CLASSIFIER_MODEL) and production(db, SLA_MODEL):
+                print("ML models already trained; nothing to do.")
+                return
+        print("Training the ML models once (about 15-30 seconds)...")
     for r in run(days=args.days, per_day=args.per_day, seed=args.seed, report=args.report):
         state = "production" if r.promoted else "candidate"
         print(f"{r.name} v{r.version} ({state})")

@@ -42,6 +42,14 @@ def classify_text(db: Session, title: str, description: str) -> dict[str, Any] |
         best = int(np.argmax(proba))
         out[target] = str(model.classes_[best])
         out[f"{target}_confidence"] = round(float(proba[best]), 3)
+        if target == "subcategory":  # category probability = sum over its subcategories
+            category_of = loaded.payload["category_of"]
+            totals: dict[str, float] = {}
+            for cls, pr in zip(model.classes_, proba, strict=True):
+                key = category_of.get(str(cls))
+                if key:
+                    totals[key] = totals.get(key, 0.0) + float(pr)
+            out["category_confidence"] = round(totals.get(category_of.get(out[target]), 0.0), 3)
     out["category"] = loaded.payload["category_of"].get(out["subcategory"])
     out["confidence"] = out["subcategory_confidence"]
     return out

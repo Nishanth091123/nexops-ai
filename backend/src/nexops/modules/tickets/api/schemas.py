@@ -10,7 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from nexops.modules.tickets.domain.constants import Priority, Severity, TicketStatus
 
-SetBy = Literal["ai", "human"] | None
+# "auto": routed from the ticket text by the trained classifier when it was created.
+SetBy = Literal["ai", "auto", "human"] | None
 SlaStateOut = Literal["ok", "at_risk", "breached", "met", "paused"]
 
 

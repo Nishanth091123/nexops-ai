@@ -153,3 +153,23 @@ test('management dashboard drills down: cards, departments and critical issues',
   await banner.getByRole('link', { name: /^\d+ SLA breached$/ }).click()
   await mgr.waitForURL(/sla=breached/)
 })
+
+test('employee leaves the category empty: the ticket is auto-routed from its text', async ({ signIn }) => {
+  const s = stamp()
+  const emp = await signIn(EMPLOYEE)
+  await emp.goto('/tickets/new')
+  await expect(emp.getByText(/reads your description and sends it to the right team/)).toBeVisible()
+  await emp.getByLabel('Title').fill(`Printer jams on every page ${s}`)
+  await emp.getByLabel('Description').fill('The office printer shows a paper jam error and will not print.')
+  await emp.getByRole('button', { name: 'Create ticket' }).click()
+  await emp.waitForURL(/\/tickets\/[0-9a-f-]{36}$/)
+  const path = new URL(emp.url()).pathname
+
+  const mgr = await signIn(ADMIN)
+  await mgr.goto(path)
+  await expect(mgr.getByTestId('auto-routed')).toHaveText('(auto-routed by AI)')
+  await expect(mgr.getByText(/^Hardware/).first()).toBeVisible()
+  await mgr.getByRole('tab', { name: 'History' }).click()
+  await expect(mgr.getByText(/auto-routed the ticket from its description to/)).toBeVisible()
+  await expect(mgr.getByText(/Hardware \/ \w+ \(\d+%, ticket_classifier/)).toBeVisible()
+})

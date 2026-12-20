@@ -233,6 +233,11 @@ export function TicketDetailPage() {
                 {t.category?.name ?? 'Uncategorised'}
                 {t.subcategory && ` / ${t.subcategory.name}`}
                 {t.category_set_by === 'ai' && <span className="ml-1 text-xs text-ai-soft" title="Suggested by AI and accepted by an engineer">(AI, accepted)</span>}
+                {t.category_set_by === 'auto' && (
+                  <span className="ml-1 text-xs text-ai-soft" title="Detected from the description by the trained classifier when the ticket was created. Staff can change it with Edit." data-testid="auto-routed">
+                    (auto-routed by AI)
+                  </span>
+                )}
               </Row>
               <Row label="Group">{t.assignment_group?.name ?? '—'}</Row>
               <Row label="Assignee">{t.assignee?.full_name ?? 'Unassigned'}</Row>
@@ -384,6 +389,7 @@ function Conversation({ ticket, onChange }: { ticket: TicketDetail; onChange: ()
 
 const EVENT_LABEL: Record<string, string> = {
   created: 'created the ticket',
+  auto_routed: 'auto-routed the ticket from its description to',
   status_changed: 'changed status',
   field_changed: 'changed',
   assigned: 'changed the assignee',
@@ -432,7 +438,7 @@ function History({ ticketId }: { ticketId: string }) {
             </span>
           )}
           {h.event === 'field_changed' && !['priority', 'severity', 'title'].includes(h.field ?? '') && <span> {h.field}</span>}
-          {(h.event.startsWith('automation_') || h.event.startsWith('part_')) && <span> {h.new_value}</span>}
+          {(h.event.startsWith('automation_') || h.event.startsWith('part_') || h.event === 'auto_routed') && <span> {h.new_value}</span>}
           <span className="block text-xs text-text-subtle">{dateTime(h.created_at)}</span>
         </li>
       ))}

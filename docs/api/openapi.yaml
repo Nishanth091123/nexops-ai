@@ -2202,7 +2202,7 @@ components:
     TicketStatus: { type: string, enum: [new, triaged, in_progress, waiting_on_user, escalated, resolved, closed] }
     Priority: { type: string, enum: [P1, P2, P3, P4] }
     Severity: { type: string, enum: [critical, high, medium, low] }
-    SetBy: { type: [string, "null"], enum: [ai, human, null] }
+    SetBy: { type: [string, "null"], enum: [ai, auto, human, null] }
     UserRef:
       type: object
       required: [id, full_name]

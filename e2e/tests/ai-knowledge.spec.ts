@@ -1,4 +1,4 @@
-import { EMPLOYEE, ENGINEER, expect, stamp, test } from '../support/fixtures'
+import { EMPLOYEE, ENGINEER, NETWORK_ENGINEER, expect, stamp, test } from '../support/fixtures'
 
 // AI replies come from the scripted test-double model (support/fake_llm.py): these tests check
 // the product's plumbing (streaming, citations, feedback, human decisions), not model quality.
@@ -42,8 +42,10 @@ test('engineer: override AI triage, get cited solution steps', async ({ signIn }
   await emp.waitForURL(/\/tickets\/[0-9a-f-]{36}$/)
   const url = new URL(emp.url()).pathname
 
-  const eng = await signIn(ENGINEER)
+  // The VPN ticket was auto-routed to Network Operations, so their engineer triages it.
+  const eng = await signIn(NETWORK_ENGINEER)
   await eng.goto(url)
+  await expect(eng.getByTestId('auto-routed')).toBeVisible()
   await expect(eng.getByRole('button', { name: 'Accept' })).toBeVisible()
   await eng.getByRole('button', { name: 'Edit & apply' }).click()
   const d = eng.getByRole('dialog')

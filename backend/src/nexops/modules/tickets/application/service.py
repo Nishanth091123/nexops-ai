@@ -11,6 +11,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, BinaryIO
 
+import structlog
 from sqlalchemy import ColumnElement, Select, and_, false, func, literal, or_, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -53,6 +54,7 @@ from nexops.modules.tickets.infrastructure.models import (
 READ_ALL = "ticket.read.all"
 READ_OWN = "ticket.read.own"
 READ_ALL_GROUPS = "ticket.read.all_groups"
+log = structlog.get_logger(__name__)
 UPDATE = "ticket.update"
 INTERNAL = "ticket.note.internal"
 _OPEN = tuple(s.value for s in OPEN_STATUSES)
@@ -411,10 +413,13 @@ def create_ticket(db: Session, p: Principal, body: TicketCreate) -> Ticket:
         sla_paused_seconds=0,
         escalation_level=0,
     )
+    routed = _auto_route(db, t) if category is None else None
     _apply_sla(db, t)
     db.add(t)
     db.flush()
     _history(db, t, p.id, "created", None, None, format_number(t.number))
+    if routed:
+        _history(db, t, None, "auto_routed", "category", None, routed, actor_type="ai")
     auto = _auto_assignee(db, t) if get_settings().auto_assign else None
     if auto is not None:
         t.assignee_id = auto
@@ -446,6 +451,59 @@ def create_ticket(db: Session, p: Principal, body: TicketCreate) -> Ticket:
 
 
 TRIAGE_GROUP = "Service Desk"
+
+
+def _auto_route(db: Session, t: Ticket) -> str | None:
+    """Pick category, subcategory and team from the ticket text when the employee chose none.
+
+    Uses the trained text classifier only (local, fast, no API key). Below the confidence
+    threshold, or without a trained model, the ticket stays uncategorised and goes to the
+    Service Desk for a person to triage. The choice is recorded as set by AI, shown on the
+    ticket, and IT can change it like any other field.
+    """
+    settings = get_settings()
+    if not settings.auto_route:
+        return None
+    from nexops.ml.predict import classify_text
+
+    try:
+        ml = classify_text(db, t.title, t.description)
+    except Exception:  # a broken model must never stop a ticket from being raised
+        log.warning("auto_route_failed", exc_info=True)
+        return None
+    threshold = settings.auto_route_min_confidence
+    cat_conf = float(ml.get("category_confidence", ml["confidence"])) if ml else 0.0
+    if not ml or cat_conf < threshold:
+        return None
+    rows = list(
+        db.scalars(
+            select(TicketCategory).where(
+                TicketCategory.tenant_id == t.tenant_id, TicketCategory.is_active.is_(True)
+            )
+        )
+    )
+    cat = next(
+        (c for c in rows if c.parent_id is None and c.name.lower() == str(ml["category"]).lower()),
+        None,
+    )
+    if cat is None:
+        return None
+    sub = next(
+        (
+            c
+            for c in rows
+            if c.parent_id == cat.id and c.name.lower() == str(ml["subcategory"]).lower()
+        ),
+        None,
+    )
+    if float(ml["confidence"]) < threshold:  # sure of the area, not of the exact issue
+        sub = None
+    group = (sub.default_group_id if sub else None) or cat.default_group_id
+    t.category_id, t.subcategory_id, t.category_set_by = cat.id, sub.id if sub else None, "auto"
+    if group:
+        t.assignment_group_id = group
+    pct = round(cat_conf * 100)
+    return f"{cat.name}{' / ' + sub.name if sub else ''} ({pct}%, {ml['model']})"
 
 
 def _triage_group_id(db: Session, tenant_id: uuid.UUID) -> uuid.UUID | None:
