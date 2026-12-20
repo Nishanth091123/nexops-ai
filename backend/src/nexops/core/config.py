@@ -43,8 +43,8 @@ class Settings(BaseSettings):
     frontend_url: str = "http://localhost:5173"
 
     # Database: local Postgres + pgvector by default; set to the Neon URL in the cloud.
-    database_url: str = "postgresql+psycopg://nexops:nexops@localhost:5432/nexops"
-    redis_url: str = "redis://localhost:6379/0"
+    database_url: str = "postgresql+psycopg://nexops:nexops@127.0.0.1:5432/nexops"
+    redis_url: str = "redis://127.0.0.1:6379/0"
 
     # Auth
     jwt_secret: SecretStr = SecretStr("dev-only-change-me-dev-only-change-me")
@@ -164,7 +164,7 @@ class Settings(BaseSettings):
             problems.append("JWT_SECRET must be set to a strong random value")
         if len(self.jwt_secret.get_secret_value()) < 32:
             problems.append("JWT_SECRET must be at least 32 characters")
-        if "localhost" in self.database_url:
+        if any(h in self.database_url for h in ("@localhost", "@127.0.0.1", "@[::1]")):
             problems.append("DATABASE_URL points to localhost")
         if any(o == "*" or o.startswith("http://") for o in self.cors_origins):
             problems.append("CORS_ORIGINS must list https origins only (no '*' or http)")

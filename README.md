@@ -121,6 +121,19 @@ Or the whole stack in containers: `docker compose up --build`, then
 `docker compose --profile demo run --rm seed` for demo data,
 `docker compose --profile ml run --rm train` for the models, and open http://localhost:8080.
 
+### Windows (CMD, without make)
+Three CMD windows, from the project folder (Docker Desktop running):
+
+```bat
+scripts\windows\start-db.cmd    &rem Postgres + Redis in Docker
+scripts\windows\start-api.cmd   &rem migrations, then the API on 127.0.0.1:8000 (jobs run inline)
+scripts\windows\start-web.cmd   &rem the web app on http://localhost:5173
+scripts\windows\check.cmd       &rem health and response times; newest tickets
+```
+
+Use `127.0.0.1`, not `localhost`, in `DATABASE_URL` and `REDIS_URL`: Docker publishes the
+databases on IPv4 only, and on Windows each refused IPv6 attempt costs about two seconds.
+
 ### Demo accounts (synthetic, development only)
 All use the password you set in `SEED_DEMO_PASSWORD`. The seed refuses to create them in production.
 

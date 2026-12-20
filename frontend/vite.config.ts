@@ -7,8 +7,9 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
-    // The API runs on :8000 in development; same-origin /api avoids CORS and keeps cookies SameSite=Strict.
-    proxy: { '/api': process.env.API_PROXY_TARGET ?? 'http://localhost:8000' },
+    // The API runs on :8000 in development (127.0.0.1, not localhost: on Windows "localhost" tries IPv6
+    // first and each refused attempt costs time); same-origin /api avoids CORS and keeps cookies SameSite=Strict.
+    proxy: { '/api': process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:8000' },
   },
   build: {
     // The main chunk is ~170 kB gzip (React, router, TanStack Query, zod); charts load lazily with the dashboard.

@@ -28,6 +28,15 @@ export function parseSse(buffer: string): { events: LiveEvent[]; rest: string } 
   return { events, rest }
 }
 
+const LOCK = 'nexops-live-stream'
+const CHANNEL = 'nexops-live-events'
+
+/**
+ * Browsers allow only 6 open HTTP/1.1 connections per site. One stream per tab used them up once
+ * a few tabs were open, and every other request then waited forever. So only one tab (the holder
+ * of a Web Lock) keeps the stream open and passes each event to the other tabs over a
+ * BroadcastChannel; when that tab closes, another one takes over.
+ */
 export function useLiveUpdates(enabled: boolean): void {
   const queryClient = useQueryClient()
   useEffect(() => {
@@ -35,6 +44,8 @@ export function useLiveUpdates(enabled: boolean): void {
     let stopped = false
     let controller: AbortController | null = null
     let retry = 1000
+    const lockAbort = new AbortController()
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL)
 
     const handle = (event: LiveEvent) => {
       if (event.kind === 'notification') void queryClient.invalidateQueries({ queryKey: ['notifications'] })
@@ -44,6 +55,7 @@ export function useLiveUpdates(enabled: boolean): void {
         if (event.ticket_id) void queryClient.invalidateQueries({ queryKey: ['ticket', event.ticket_id] })
       }
     }
+    if (channel) channel.onmessage = (m: MessageEvent<LiveEvent>) => handle(m.data)
 
     const connect = async () => {
       while (!stopped) {
@@ -63,7 +75,10 @@ export function useLiveUpdates(enabled: boolean): void {
               if (done) break
               const parsed = parseSse(buffer + value)
               buffer = parsed.rest
-              parsed.events.forEach(handle)
+              for (const event of parsed.events) {
+                handle(event)
+                channel?.postMessage(event)
+              }
             }
           }
         } catch {
@@ -74,10 +89,18 @@ export function useLiveUpdates(enabled: boolean): void {
         retry = Math.min(retry * 2, 30000)
       }
     }
-    void connect()
+
+    if (typeof navigator !== 'undefined' && navigator.locks) {
+      // Waits until no other tab holds the lock; held until this tab stops (unmount or close).
+      navigator.locks.request(LOCK, { signal: lockAbort.signal }, () => connect()).catch(() => undefined)
+    } else {
+      void connect()
+    }
     return () => {
       stopped = true
+      lockAbort.abort()
       controller?.abort()
+      channel?.close()
     }
   }, [enabled, queryClient])
 }
