@@ -193,8 +193,8 @@ def _send_invitation(settings: Settings, actor: User, user: User, token: str) ->
     link = f"{settings.frontend_url.rstrip('/')}/accept-invite?token={token}"
     send_email(
         user.email,
-        "You are invited to PraganyaDesk AI",
-        f"Hello {user.full_name},\n\n{actor.full_name} invited you to PraganyaDesk AI. "
+        "You are invited to NexOps AI",
+        f"Hello {user.full_name},\n\n{actor.full_name} invited you to NexOps AI. "
         f"Set your password within {settings.invitation_days} days using this link:\n{link}\n",
         settings,
     )

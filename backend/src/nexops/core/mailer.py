@@ -39,9 +39,7 @@ def send_email(to: str, subject: str, body: str, settings: Settings | None = Non
     mailbox.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
     path = mailbox / f"{stamp}-{uuid.uuid4().hex[:8]}.eml"
-    header = (
-        "X-PraganyaDesk-Notice: DEV MAILBOX - SMTP is not configured; this email was not sent.\n"
-    )
+    header = "X-NexOps-Notice: DEV MAILBOX - SMTP is not configured; this email was not sent.\n"
     path.write_text(header + msg.as_string(), encoding="utf-8")
     log.info("email_written_to_dev_mailbox", path=str(path), subject=subject)
     return "dev_mailbox"

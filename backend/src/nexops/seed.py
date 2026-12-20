@@ -512,7 +512,7 @@ def run(
 
 def main() -> None:  # pragma: no cover - CLI wrapper
     parser = argparse.ArgumentParser(
-        description="Seed PraganyaDesk AI reference data and optional SYNTHETIC demo data"
+        description="Seed NexOps AI reference data and optional SYNTHETIC demo data"
     )
     parser.add_argument(
         "--demo", action="store_true", help="also create demo users and synthetic tickets"

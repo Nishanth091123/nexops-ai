@@ -85,6 +85,10 @@ class Handler(BaseHTTPRequestHandler):
                     "justification": "Karthik is locked out after failed sign-ins.",
                 }
             )
+        elif "draft one message" in system:
+            text = json.dumps(
+                {"text": "Hi Karthik, the new charger is on its way. I will update you here."}
+            )
         elif "management report" in system:
             text = json.dumps(
                 {

@@ -18,7 +18,7 @@ export function DesignSystemPage() {
     <main className="mx-auto max-w-5xl space-y-8 px-4 py-10 sm:px-6">
       <header className="space-y-2">
         <p className="text-xs font-medium uppercase tracking-wider text-text-muted">Design system preview</p>
-        <h1 className="text-3xl font-semibold">PraganyaDesk AI</h1>
+        <h1 className="text-3xl font-semibold">NexOps AI</h1>
         <p className="text-text-muted">
           Tokens and core components from <code className="font-mono text-primary-soft">docs/design-system</code>.
           Product screens are not built yet.

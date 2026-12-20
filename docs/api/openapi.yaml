@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: PraganyaDesk AI API
+  title: NexOps AI API
   version: 0.1.0
   summary: AI-powered IT Service Management and intelligent IT operations platform.
   description: |
@@ -602,6 +602,37 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ResolutionReport" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /tickets/{ticket_id}/reply-suggestion:
+    post:
+      tags: [Ticket Intelligence]
+      operationId: suggestTicketReply
+      x-permission: ticket.update
+      summary: AI draft of a reply to the employee or of resolution notes, from the public conversation only. Returned for the engineer to edit; nothing is sent or saved.
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                kind: { type: string, enum: [reply, resolution], default: reply }
+      responses:
+        "200":
+          description: Draft text (ai_generated is always true)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [kind, text, ai_generated]
+                properties:
+                  kind: { type: string, enum: [reply, resolution] }
+                  text: { type: string }
+                  ai_generated: { type: boolean, const: true }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/AiUnavailable" }
   /tickets/{ticket_id}/report/draft:
     post:
       tags: [Reports]

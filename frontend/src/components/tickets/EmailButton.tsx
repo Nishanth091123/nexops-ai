@@ -16,7 +16,7 @@ function targets(t: TicketDetail, portal: Portal): Target[] {
 
 /**
  * Opens the mail app on this computer (Outlook, Gmail in the browser, Mail…) with the address,
- * subject and ticket summary filled in. PraganyaDesk does not send the email itself, so no mail
+ * subject and ticket summary filled in. NexOps does not send the email itself, so no mail
  * password or SMTP setup is needed; the person can still edit everything before sending.
  */
 export function EmailButtons({ ticket: t, portal }: { ticket: TicketDetail; portal: Portal }) {
@@ -34,7 +34,7 @@ export function EmailButtons({ ticket: t, portal }: { ticket: TicketDetail; port
           `Ticket: ${t.number} - ${t.title}`,
           `Status: ${STATUS_LABEL[t.status] ?? t.status} · Priority: ${t.priority}`,
           t.eta_at ? `Expected fix date: ${new Date(t.eta_at).toLocaleDateString()}` : null,
-          `Open in PraganyaDesk: ${link}`,
+          `Open in NexOps: ${link}`,
         ]
           .filter((l) => l !== null)
           .join('\n')

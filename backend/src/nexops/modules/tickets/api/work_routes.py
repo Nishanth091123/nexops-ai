@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from nexops.api.deps import DbSession, Principal, require
+from nexops.core import rate_limit
 from nexops.core.invariants import present
 from nexops.modules.tickets.api.schemas import TicketDetail, UserRef
 from nexops.modules.tickets.application import serializers, work
@@ -236,6 +237,29 @@ def save_report(ticket_id: uuid.UUID, body: ReportInput, p: Staff, db: DbSession
 )
 def draft_report(ticket_id: uuid.UUID, p: Staff, db: DbSession) -> ReportDraft:
     return ReportDraft(**work.draft_report(db, p, ticket_id))
+
+
+class ReplySuggestionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["reply", "resolution"] = "reply"
+
+
+class ReplySuggestion(BaseModel):
+    kind: Literal["reply", "resolution"]
+    text: str
+    ai_generated: Literal[True] = True
+
+
+@router.post(
+    "/tickets/{ticket_id}/reply-suggestion",
+    operation_id="suggestTicketReply",
+    tags=["Ticket Intelligence"],
+)
+def suggest_reply(
+    ticket_id: uuid.UUID, body: ReplySuggestionRequest, p: Staff, db: DbSession
+) -> ReplySuggestion:
+    rate_limit.hit(f"reply-suggest:{p.id}", limit=30, window_seconds=300)
+    return ReplySuggestion(kind=body.kind, text=work.suggest_reply(db, p, ticket_id, body.kind))
 
 
 @router.get("/reports", operation_id="listReports", tags=["Reports"])

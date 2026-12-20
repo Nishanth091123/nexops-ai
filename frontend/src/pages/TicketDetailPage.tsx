@@ -24,6 +24,9 @@ import { EtaCard } from '../components/tickets/EtaCard'
 import { PartsPanel } from '../components/tickets/PartsPanel'
 import { ReportPanel } from '../components/tickets/ReportPanel'
 import { portalFor, type Portal } from '../lib/portal'
+import { insertText, quickReplies, resolutionTemplates } from '../lib/replies'
+import { QuickReplies } from '../components/tickets/ReplyHelpers'
+import { useAiSuggest } from '../components/tickets/useAiSuggest'
 
 type DialogKind = 'assign' | 'edit' | 'escalate' | 'resolve' | 'reopen' | 'rate' | 'link' | null
 type TabKey = 'conversation' | 'requirements' | 'report' | 'history' | 'related'
@@ -263,16 +266,7 @@ export function TicketDetailPage() {
         hint={staff ? undefined : 'You can escalate a ticket once. IT will be notified.'}
       />
       <ReasonDialog open={dialog === 'reopen'} title="Reopen ticket" label="What is still wrong?" submit="Reopen" onClose={() => setDialog(null)} onSave={(reason) => run(`/tickets/${t.id}/reopen`, { reason })} busy={action.isPending} />
-      <ReasonDialog
-        open={dialog === 'resolve'}
-        title="Resolve ticket"
-        label="Resolution notes (visible to the requester)"
-        submit="Resolve"
-        max={10000}
-        onClose={() => setDialog(null)}
-        onSave={(notes) => run(`/tickets/${t.id}/resolve`, { resolution_notes: notes })}
-        busy={action.isPending}
-      />
+      <ResolveDialog open={dialog === 'resolve'} ticket={t} onClose={() => setDialog(null)} onSave={(notes) => run(`/tickets/${t.id}/resolve`, { resolution_notes: notes })} busy={action.isPending} />
       <RateDialog open={dialog === 'rate'} initial={t.rating} onClose={() => setDialog(null)} onSave={(b) => run(`/tickets/${t.id}/rating`, b, 'PUT')} busy={action.isPending} />
       <LinkDialog open={dialog === 'link'} ticket={t} onClose={() => setDialog(null)} onLinked={() => { setDialog(null); void queryClient.invalidateQueries({ queryKey: ['related', t.id] }) }} />
     </div>
@@ -291,15 +285,20 @@ function Conversation({ ticket, onChange }: { ticket: TicketDetail; onChange: ()
   const toast = useToast()
   const [body, setBody] = useState('')
   const [internal, setInternal] = useState(false)
+  const staff = can('ticket.note.internal')
+  const ai = useAiSuggest(ticket.id, 'reply', (text) => {
+    setInternal(false)
+    setBody(text)
+  })
   const send = useMutation({
     mutationFn: () => api.post(`/tickets/${ticket.id}/comments`, { body: body.trim(), is_internal: internal }),
     onSuccess: () => {
       setBody('')
+      ai.reset()
       onChange()
     },
     onError: toast.error,
   })
-  const staff = can('ticket.note.internal')
   return (
     <div className="space-y-4">
       {ticket.comments.length === 0 && <p className="text-sm text-text-muted">No messages yet. {staff ? 'Reply to the employee or add an internal note.' : 'Write to IT support below.'}</p>}
@@ -367,7 +366,10 @@ function Conversation({ ticket, onChange }: { ticket: TicketDetail; onChange: ()
             placeholder={internal ? 'Internal note (only IT staff and managers can see this)' : staff ? 'Reply to the employee (they get a notification)' : 'Write to IT support'}
             rows={3}
           />
+          {!internal && <QuickReplies replies={quickReplies(ticket, staff ? 'staff' : 'employee')} onPick={(text) => setBody((b) => insertText(b, text))} />}
+          {ai.notice}
           <div className="flex items-center justify-end gap-2">
+            {staff && !internal && ai.button}
             <Button type="submit" variant={internal ? 'secondary' : 'primary'} disabled={!body.trim() || send.isPending}>
               {send.isPending ? <Spinner className="size-4 text-white" /> : <Send className="size-4" />} {internal ? 'Add note' : 'Send'}
             </Button>
@@ -691,6 +693,37 @@ function ReasonDialog(props: { open: boolean; title: string; label: string; subm
       <Field label={props.label} hint={props.hint ?? 'At least 5 characters.'}>
         {(p) => <Textarea {...p} value={text} maxLength={props.max ?? 2000} onChange={(e) => setText(e.target.value)} rows={4} />}
       </Field>
+    </Dialog>
+  )
+}
+
+function ResolveDialog({ open, ticket, onClose, onSave, busy }: { open: boolean; ticket: TicketDetail; onClose: () => void; onSave: (notes: string) => void; busy: boolean }) {
+  const [text, setText] = useState('')
+  const ai = useAiSuggest(ticket.id, 'resolution', setText)
+  const valid = text.trim().length >= 5
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Resolve ticket"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={!valid || busy} onClick={() => onSave(text.trim())}>
+            Resolve
+          </Button>
+        </>
+      }
+    >
+      <p className="text-xs text-text-muted">You will be recorded as the engineer who resolved this ticket.</p>
+      <Field label="Resolution notes (visible to the requester)" hint="At least 5 characters.">
+        {(p) => <Textarea {...p} value={text} maxLength={10000} onChange={(e) => setText(e.target.value)} rows={5} />}
+      </Field>
+      <QuickReplies replies={resolutionTemplates(ticket)} onPick={(x) => setText((cur) => insertText(cur, x))} />
+      <div className="flex justify-end">{ai.button}</div>
+      {ai.notice}
     </Dialog>
   )
 }

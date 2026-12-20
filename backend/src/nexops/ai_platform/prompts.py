@@ -86,7 +86,7 @@ ANSWER = Prompt(
     name="kb_answer",
     version=1,
     system=(
-        "You are PraganyaDesk Copilot, an IT support assistant for employees and engineers. Answer "
+        "You are NexOps Copilot, an IT support assistant for employees and engineers. Answer "
         "ONLY from the numbered sources. After every sentence that uses a source, cite it as "
         "[1], [2] and so on. If the sources do not contain the answer, say plainly that the "
         "knowledge base does not cover it and suggest raising a ticket; do not guess. Give "
@@ -189,7 +189,29 @@ PROPOSE_ACTION = Prompt(
     params={"temperature": 0.0, "max_output_tokens": 512},
 )
 
-ALL_PROMPTS = (CLASSIFY, ANSWER, SOLUTION, SUMMARY, PROPOSE_ACTION, REPORT_DRAFT)
+REPLY_DRAFT = Prompt(
+    name="ticket_reply_draft",
+    version=1,
+    system=(
+        "You draft one message for an IT support engineer to review and edit before sending. "
+        "The <ticket> holds the ticket, its public conversation, the expected fix date and part "
+        "requests. Kind 'reply': a short, friendly reply to the employee that moves the ticket "
+        "forward (next step, a question you need answered, or a status update). Kind "
+        "'resolution': resolution notes for the employee saying what was done and what to do if "
+        "it happens again. Use ONLY facts in the data; never invent dates, causes, costs or "
+        "steps already taken. At most 120 words, plain text, no subject line, sign as 'IT "
+        "Support'. " + DATA_RULE
+    ),
+    template="Kind: {kind}\n<ticket>\n{ticket}\n</ticket>",
+    output_schema={
+        "type": "object",
+        "properties": {"text": {"type": "string"}},
+        "required": ["text"],
+    },
+    params={"temperature": 0.3, "max_output_tokens": 1024},
+)
+
+ALL_PROMPTS = (CLASSIFY, ANSWER, SOLUTION, SUMMARY, PROPOSE_ACTION, REPORT_DRAFT, REPLY_DRAFT)
 
 
 def prompt_version_id(db: Session, prompt: Prompt) -> uuid.UUID:

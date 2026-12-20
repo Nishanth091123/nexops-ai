@@ -1,5 +1,5 @@
 @echo off
-rem Creates (or resets the password of) the Owner account: full access to PraganyaDesk AI.
+rem Creates (or resets the password of) the Owner account: full access to NexOps AI.
 rem It asks for the email, name and password. The password is typed hidden and stored only as
 rem an Argon2id hash in your local database. Nothing is written into the project files.
 rem Run start-db.cmd first. Run this again any time to reset the Owner password.

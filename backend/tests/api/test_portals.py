@@ -369,3 +369,78 @@ def test_breakdown_critical_and_drill_down_filters(
         },
     ).json()["items"]
     assert p1["id"] not in {x["id"] for x in old}
+
+
+# ------------------------------------------------------------------ who actually worked it
+def test_engineer_who_works_or_resolves_becomes_assignee(login: Callable[..., Session]) -> None:
+    emp, arjun, kavya, admin = (
+        login(EMPLOYEE),
+        login(ENGINEER),
+        login("kavya.iyer@demo.example.com"),
+        login(ADMIN),
+    )
+    t = _raise(emp, "Hardware", "Mouse double-clicks")
+    # Force a known starting assignee, then let the other Desktop Support engineer do the work.
+    admin.post(f"/tickets/{t['id']}/assign", json={"assignee_id": kavya.user["id"]})
+    admin.post(f"/tickets/{t['id']}/comments", json={"body": "Manager watching this one."})
+    assert admin.get(f"/tickets/{t['id']}").json()["assignee"]["id"] == kavya.user["id"]
+
+    arjun.post(f"/tickets/{t['id']}/comments", json={"body": "I will check the mouse."})
+    after_reply = emp.get(f"/tickets/{t['id']}").json()
+    assert after_reply["assignee"]["full_name"] == "Arjun Mehta"
+    bell = kavya.get("/notifications").json()
+    items = bell["items"] if isinstance(bell, dict) else bell
+    assert any("taken over by Arjun Mehta" in n["title"] for n in items)
+
+    # Kavya resolves in the end: the resolver is the assignee everywhere.
+    kavya.post(f"/tickets/{t['id']}/resolve", json={"resolution_notes": "Replaced the mouse."})
+    assert emp.get(f"/tickets/{t['id']}").json()["assignee"]["full_name"] == "Kavya Iyer"
+    history = admin.get(f"/tickets/{t['id']}/history").json()
+    assert sum(1 for h in history if h["event"] == "assigned") >= 3
+
+
+class ReplyLlm:
+    name, model = "scripted", "scripted-reply-model"
+
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    def generate(
+        self, system: str, user: str, *, schema: dict[str, Any] | None, params: dict[str, Any]
+    ) -> LlmResult:
+        self.prompts.append(user)
+        text = "Hi Karthik, please restart the laptop and tell me if the fan is still loud."
+        return LlmResult(json.dumps({"text": text}), self.name, self.model, Usage(60, 20))
+
+    def stream(self, *a: Any, **k: Any) -> Iterator[str]:  # pragma: no cover - unused
+        yield ""
+
+
+def test_ai_reply_suggestion_is_draft_only_and_skips_internal_notes(
+    login: Callable[..., Session],
+) -> None:
+    emp, eng = login(EMPLOYEE), login(ENGINEER)
+    t = _raise(emp, "Hardware", "Fan noise again")
+    eng.post(f"/tickets/{t['id']}/comments", json={"body": "SECRET-NOTE-123", "is_internal": True})
+    assert_error(
+        eng.post(f"/tickets/{t['id']}/reply-suggestion", json={"kind": "reply"}),
+        503,
+        "ai_not_configured",
+    )
+    fake = ReplyLlm()
+    set_gateway_override(LlmGateway([fake]))
+    try:
+        out = eng.post(f"/tickets/{t['id']}/reply-suggestion", json={"kind": "resolution"})
+    finally:
+        set_gateway_override(None)
+    assert out.status_code == 200, out.text
+    assert out.json() == {
+        "kind": "resolution",
+        "text": "Hi Karthik, please restart the laptop and tell me if the fan is still loud.",
+        "ai_generated": True,
+    }
+    assert fake.prompts and "SECRET-NOTE-123" not in fake.prompts[0]
+    # Nothing was posted.
+    comments = eng.get(f"/tickets/{t['id']}").json()["comments"]
+    assert [c["body"] for c in comments] == ["SECRET-NOTE-123"]
+    assert_error(emp.post(f"/tickets/{t['id']}/reply-suggestion", json={}), 403)

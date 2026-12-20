@@ -55,7 +55,7 @@ def sla_state(ticket: SlaTicket, now: datetime) -> SlaState:
 
 
 NUMBER_PREFIX = "PD-"
-LEGACY_PREFIXES = ("NX-",)  # numbers shown before the PraganyaDesk rename still work
+LEGACY_PREFIXES = ("NX-",)  # numbers shown before the PD- prefix still work
 
 
 def format_number(number: int) -> str:

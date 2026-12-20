@@ -38,6 +38,13 @@ test('employee → agent → management: ETA, chat, parts approval, report', asy
   await eng.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(eng.getByText('Expected fix date shared with the requester.')).toBeVisible()
 
+  // Quick reply (no AI needed) fills the box; the AI suggestion replaces it, labelled, unsent.
+  await eng.getByRole('group', { name: 'Quick replies' }).getByRole('button', { name: 'Need details' }).click()
+  await expect(eng.getByLabel('Write a reply')).toHaveValue(/^Hi Karthik, could you share a screenshot/)
+  await eng.getByRole('button', { name: 'AI suggest' }).click()
+  await expect(eng.getByTestId('ai-reply-notice')).toContainText('AI suggestion')
+  await expect(eng.getByLabel('Write a reply')).toHaveValue('Hi Karthik, the new charger is on its way. I will update you here.')
+  await expect(eng.getByTestId('comment')).toHaveCount(0) // nothing sent yet
   await eng.getByLabel('Write a reply').fill('I am ordering a new charger for you.')
   await eng.getByRole('button', { name: 'Send' }).click()
   await eng.getByRole('radio', { name: 'Internal note' }).click()
@@ -80,6 +87,20 @@ test('employee → agent → management: ETA, chat, parts approval, report', asy
   await eng.getByRole('button', { name: 'Mark received' }).click()
   await expect(eng.getByRole('button', { name: 'Mark received' })).toHaveCount(0)
   await expect(eng.getByTestId('part-request')).toContainText('Received')
+  // A colleague from the same team resolves it: the ticket now names them, not the auto-assignee.
+  const other = await signIn(assignee === 'Arjun Mehta' ? ENGINEER_2 : ENGINEER)
+  const otherName = assignee === 'Arjun Mehta' ? 'Kavya Iyer' : 'Arjun Mehta'
+  await other.goto(ticketPath)
+  await other.getByRole('button', { name: 'Resolve', exact: true }).click()
+  const dlg = other.getByRole('dialog')
+  await dlg.getByRole('button', { name: 'Part replaced' }).click()
+  await expect(dlg.getByLabel(/Resolution notes/)).toHaveValue(/^Resolved: replaced the faulty part/)
+  await dlg.getByRole('button', { name: 'Resolve' }).click()
+  await expect(other.getByText('Resolved').first()).toBeVisible()
+  await emp.reload()
+  await expect(timeline.getByText(otherName)).toBeVisible()
+
+  await eng.reload()
   await eng.getByRole('tab', { name: 'Management report' }).click()
   await eng.getByRole('button', { name: 'AI draft' }).click()
   await expect(eng.getByTestId('ai-draft-notice')).toContainText('AI suggestion')

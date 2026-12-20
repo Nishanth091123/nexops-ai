@@ -59,7 +59,7 @@ export interface CriticalIssues { p1_open: number; breached: number; stale: numb
 
 /**
  * A mailto: link for the "Email" button. It opens the mail app on the person's own computer
- * with the address, subject and text filled in; nothing is sent by PraganyaDesk itself.
+ * with the address, subject and text filled in; nothing is sent by NexOps itself.
  */
 export function mailtoLink(to: string | null | undefined, subject: string, body: string): string {
   const q = new URLSearchParams({ subject, body }).toString().replace(/\+/g, '%20')

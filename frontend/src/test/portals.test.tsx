@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { portalFor } from '../lib/portal'
 import { homeFor } from '../lib/routes'
 import { mailtoLink, minutesLabel } from '../lib/work'
+import { insertText, quickReplies, resolutionTemplates } from '../lib/replies'
 import { StatusTimeline } from '../components/tickets/StatusTimeline'
 import { EmailButtons } from '../components/tickets/EmailButton'
 import type { TicketDetail } from '../lib/types'
@@ -96,5 +97,19 @@ describe('portals', () => {
     )
     expect(screen.getByRole('link', { name: 'Email requester' })).toHaveAttribute('href', expect.stringContaining('mailto:karthik.subramanian@demo.example.com'))
     expect(screen.getByRole('link', { name: 'Email engineer' })).toHaveAttribute('href', expect.stringContaining('subject=%5BPD-000042%5D'))
+  })
+
+  it('offers quick replies that fit the situation and never need AI', () => {
+    const staff = quickReplies(ticket, 'staff').map((r) => r.label)
+    expect(staff).toEqual(expect.arrayContaining(['Acknowledge', 'Need details', 'Part on the way', 'Share fix date', 'Please confirm fix']))
+    expect(quickReplies(ticket, 'staff')[0].text).toContain('Hi Karthik,')
+    const quiet = quickReplies({ ...ticket, waiting_for_parts: false, eta_at: null, first_response_at: '2026-12-20T06:00:00Z' }, 'staff').map((r) => r.label)
+    expect(quiet).not.toContain('Part on the way')
+    expect(quiet).not.toContain('Acknowledge')
+    expect(quickReplies({ ...ticket, status: 'resolved' }, 'employee').map((r) => r.label)).toEqual(['Works now, thanks', 'Still not working'])
+    expect(quickReplies({ ...ticket, status: 'waiting_on_user' }, 'employee')[0].label).toBe('Here are the details')
+    expect(resolutionTemplates(ticket)[0].text).toContain('Laptop fan is loud')
+    expect(insertText('', 'a')).toBe('a')
+    expect(insertText('first  ', 'b')).toBe('first\nb')
   })
 })

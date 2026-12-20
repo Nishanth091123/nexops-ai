@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from nexops.ai_platform.gateway import get_gateway
-from nexops.ai_platform.prompts import REPORT_DRAFT, prompt_version_id
+from nexops.ai_platform.prompts import REPLY_DRAFT, REPORT_DRAFT, prompt_version_id
 from nexops.core.errors import AiNotConfigured, Conflict, Forbidden, NotFound, ValidationFailed
 from nexops.modules.identity.application.principal import Principal
 from nexops.modules.notifications.application.service import notify, ticket_changed
@@ -63,6 +63,7 @@ def set_eta(db: Session, p: Principal, ticket_id: uuid.UUID, eta: datetime | Non
         )
     old = t.eta_at
     t.eta_at = eta
+    tickets.take_over(db, t, p)
     tickets.record_history(
         db,
         t,
@@ -124,6 +125,7 @@ def request_part(
     t = _staff_ticket(db, p, ticket_id)
     if t.status not in OPEN:
         raise Conflict("Parts can only be requested for open tickets.", code="not_open")
+    tickets.take_over(db, t, p)
     pr = PartRequest(
         id=uuid.uuid4(),
         tenant_id=t.tenant_id,
@@ -329,3 +331,53 @@ __all__ = [
     "set_eta",
     "waiting_for_parts",
 ]
+
+
+# ----------------------------------------------------------------------------- reply drafts
+def suggest_reply(db: Session, p: Principal, ticket_id: uuid.UUID, kind: str) -> str:
+    """AI draft of a reply or resolution note. Returned for the engineer to edit; never sent.
+
+    Only the public conversation goes to the model: the text is meant for the employee, so
+    internal notes are left out.
+    """
+    t = _staff_ticket(db, p, ticket_id)
+    gateway = get_gateway()
+    if not gateway.configured:
+        raise AiNotConfigured(
+            "AI suggestions need an LLM: set GEMINI_API_KEY (or a fallback LLM). The quick "
+            "replies still work without one."
+        )
+    comments = db.scalars(
+        select(TicketComment)
+        .where(TicketComment.ticket_id == t.id, TicketComment.is_internal.is_(False))
+        .order_by(TicketComment.created_at.desc())
+        .limit(20)
+    ).all()
+    parts = db.scalars(select(PartRequest).where(PartRequest.ticket_id == t.id))
+    who: dict[uuid.UUID | None, str] = {t.requester_id: "employee"}
+    lines = [
+        f"Number: {format_number(t.number)}",
+        f"Title: {t.title}",
+        f"Description: {t.description[:2000]}",
+        f"Status: {t.status}",
+        f"Expected fix date: {t.eta_at:%d %b %Y}" if t.eta_at else "Expected fix date: not set",
+        "Conversation (oldest first):",
+        *(f"- {who.get(c.author_id, 'IT')}: {c.body[:600]}" for c in reversed(comments)),
+        "Part requests:",
+        *(f"- {r.quantity} x {r.item}: {r.status}" for r in parts),
+    ]
+    pv = prompt_version_id(db, REPLY_DRAFT)
+    db.commit()
+    data, _ = gateway.generate(
+        REPLY_DRAFT,
+        {"kind": kind, "ticket": "\n".join(lines)[:12000]},
+        tenant_id=p.tenant_id,
+        user_id=p.id,
+        service="reply_draft",
+        prompt_version_id=pv,
+        json_output=True,
+    )
+    text = str(data.get("text", "")).strip() if isinstance(data, dict) else ""
+    if not text:
+        raise AiNotConfigured("The AI did not return a usable draft. Write the reply yourself.")
+    return text[:4000]

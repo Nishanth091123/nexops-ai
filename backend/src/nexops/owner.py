@@ -104,7 +104,7 @@ def _ask(prompt: str, env: str) -> str:
 
 
 def main() -> None:  # pragma: no cover - interactive CLI wrapper
-    print("PraganyaDesk AI - create or update the Owner account (full access).")
+    print("NexOps AI - create or update the Owner account (full access).")
     email = _ask("Owner email: ", "OWNER_EMAIL")
     name = _ask("Owner full name: ", "OWNER_NAME")
     password = os.environ.get("OWNER_PASSWORD") or ""

@@ -9,7 +9,7 @@ export function Logo({ compact = false }: { compact?: boolean }) {
       </div>
       {!compact && (
         <div className="leading-tight">
-          <p className="text-lg font-semibold tracking-tight">PraganyaDesk AI</p>
+          <p className="text-lg font-semibold tracking-tight">NexOps AI</p>
           <p className="text-[11px] text-text-muted">Smart IT support, powered by AI</p>
         </div>
       )}

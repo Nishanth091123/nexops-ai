@@ -1,4 +1,4 @@
-# PraganyaDesk AI
+# NexOps AI
 
 An AI-assisted IT Service Management platform: ticketing with SLAs, AI triage, a
 knowledge-base Copilot with citations, SLA-breach prediction, and approval-gated automation.
@@ -16,7 +16,7 @@ knowledge-base Copilot with citations, SLA-breach prediction, and approval-gated
 > See [What works today](#what-works-today).
 
 ## Three portals, one sign-in
-PraganyaDesk AI is the IT service desk of **Praganya Tech Solutions**. After sign-in each person
+NexOps AI is the IT service desk of **Praganya Tech Solutions**. After sign-in each person
 lands in the portal for their role, and the API enforces the same limits (a hidden screen is
 never the only protection).
 
@@ -27,7 +27,7 @@ never the only protection).
 | Management console | IT Manager and Owner (full access) | `/manage` | Clickable dashboard (every card, chart and number opens the tickets behind it), critical-issues banner (P1, SLA breached, open > 7 days), departments & teams view, approvals inbox (parts and automation; nobody approves their own request), reports with CSV export, reassignment, comments with a *Manager* badge, administration |
 
 Every ticket has an **Email** button that opens the mail app on the person's own computer
-(`mailto:`) with the right person, subject and ticket summary filled in. PraganyaDesk does not
+(`mailto:`) with the right person, subject and ticket summary filled in. NexOps does not
 send the email itself, so no mail password or SMTP setup is needed.
 
 ## Principles

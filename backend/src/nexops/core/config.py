@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     )
 
     environment: Environment = Environment.DEVELOPMENT
-    app_name: str = "PraganyaDesk AI"
+    app_name: str = "NexOps AI"
     # Single tenant until multi-tenant onboarding (ADR 0012); every row still carries tenant_id.
     default_tenant_slug: str = "default"
     # Public URL of the web app, used in invitation and password-reset links.
@@ -105,7 +105,7 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
-    smtp_from: str = "PraganyaDesk AI <no-reply@praganyadesk.local>"
+    smtp_from: str = "NexOps AI <no-reply@nexops.local>"
     dev_mailbox_dir: str = "./var/dev-mailbox"
 
     # ML models (python -m nexops.ml.train). Artifacts are joblib files checked by SHA-256.

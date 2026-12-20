@@ -26,7 +26,7 @@ export function ReportsPage() {
   const exportCsv = async () => {
     setExporting(true)
     try {
-      await download('/reports/export', { days }, `praganyadesk-reports-${days}d.csv`)
+      await download('/reports/export', { days }, `nexops-reports-${days}d.csv`)
       toast.success('Reports downloaded.')
     } catch (err) {
       toast.error(err)

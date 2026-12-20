@@ -383,7 +383,7 @@ def render_report(results: list[Result], data: str) -> str:
 
 def main() -> None:  # pragma: no cover - CLI wrapper
     parser = argparse.ArgumentParser(
-        description="Train and register the PraganyaDesk AI ML models (synthetic data)"
+        description="Train and register the NexOps AI ML models (synthetic data)"
     )
     parser.add_argument("--days", type=int, default=180)
     parser.add_argument("--per-day", type=float, default=37.0)

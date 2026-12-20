@@ -315,6 +315,35 @@ def _audit(
 
 
 # ----------------------------------------------------------------------------- create / read
+def take_over(db: Session, t: Ticket, p: Principal, *, always: bool = False) -> None:
+    """Make the person actually working the ticket its assignee.
+
+    Auto-assign picks someone up front, but a colleague in the same group often does the work.
+    When an engineer replies, changes the status, sets a date, orders a part or writes the report,
+    the ticket moves to them (managers supervising do not take tickets over by commenting).
+    Resolving always records the resolver as the assignee (``always=True``), so the ticket, the
+    employee's view and the management reports name the person who fixed it.
+    """
+    if t.assignee_id == p.id or not p.can("ticket.update"):
+        return
+    if not always and p.can(READ_ALL_GROUPS):
+        return
+    previous = t.assignee_id
+    t.assignee_id = p.id
+    _history(db, t, p.id, "assigned", "assignee", previous, p.id)
+    if previous is not None:
+        notify(
+            db,
+            tenant_id=t.tenant_id,
+            user_ids=[previous],
+            kind="ticket_assigned",
+            title=f"{format_number(t.number)} was taken over by {p.user.full_name}",
+            body=t.title,
+            link=_link(t),
+            exclude=p.id,
+        )
+
+
 def _auto_assignee(db: Session, t: Ticket) -> uuid.UUID | None:
     """Route category -> group -> the group's engineer with the fewest open tickets.
 
@@ -666,6 +695,7 @@ def update_ticket(db: Session, p: Principal, ticket_id: uuid.UUID, body: TicketU
                 f"Use the {_ENDPOINT_ONLY[body.status]} action for this status.", code="use_action"
             )
         _set_status(db, t, body.status, p.id)
+        take_over(db, t, p)
         if body.status == TicketStatus.WAITING_ON_USER:
             notify(
                 db,
@@ -820,6 +850,7 @@ def resolve_ticket(
             p.id,
             _now(),
         )
+    take_over(db, t, p, always=True)
     _set_status(db, t, TicketStatus.RESOLVED, p.id)
     t.resolution_notes = notes.strip()
     t.updated_at = _now()
@@ -924,6 +955,8 @@ def add_comment(
     db.add(comment)
     now = _now()
     _history(db, t, p.id, "internal_note_added" if is_internal else "comment_added")
+    if staff and p.id != t.requester_id:
+        take_over(db, t, p)
     if not is_internal and staff and p.id != t.requester_id:
         if t.first_response_at is None:
             t.first_response_at = now
