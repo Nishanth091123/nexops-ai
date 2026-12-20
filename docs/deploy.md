@@ -5,7 +5,7 @@ Browser ──► Cloudflare Pages (web app + /api proxy function) ──► Ren
                                                                      └──► Render Key Value (Redis, private)
 ```
 
-- **Cloudflare Pages** serves the React app. Its function `frontend/functions/api/[[path]].ts` forwards every `/api/*` request to Render and adds the shared `EDGE_SECRET` header, so the browser stays on one address: cookies and CSRF stay same-origin and no CORS is needed. The API refuses any request without that header, except `/api/v1/health`.
+- **Cloudflare** (a Worker with static assets, or Pages) serves the React app. Its proxy (`frontend/worker/index.ts` / `frontend/functions/api/[[path]].ts`) forwards every `/api/*` request to Render and adds the shared `EDGE_SECRET` header, so the browser stays on one address: cookies and CSRF stay same-origin and no CORS is needed. The API refuses any request without that header, except `/api/v1/health`.
 - **Render** runs `backend/Dockerfile` with `backend/bin/start-cloud.sh`. Every start runs these steps, and each one is safe to repeat:
   1. Database migrations.
   2. Reference data.
@@ -46,27 +46,28 @@ The repository is `Nishanth091123/nexops-ai`, with the Claude GitHub App install
    - Copy the `EDGE_SECRET` value; you need it in step 3.
    - Delete `OWNER_PASSWORD`. The Owner already exists, and a restart never resets it.
 
-## 3. Cloudflare Pages (web app)
+## 3. Cloudflare Worker (web app + /api proxy)
 
-1. Go to **Workers & Pages → Create → Pages → Connect to Git** and pick `nexops-ai`.
-2. Use these build settings:
+`frontend/wrangler.jsonc` defines a Worker named `nexops-ai`. It serves `frontend/dist` (the single-page app, with the `_headers` security headers) and runs `frontend/worker/index.ts` for `/api/*`, which forwards those requests to Render with the edge secret. The same proxy also works as a Pages Function (`frontend/functions/api/[[path]].ts`) if you prefer Pages.
+
+1. Go to **Workers & Pages → Create → Import a repository** and pick `nexops-ai`. The project name must be `nexops-ai`.
+2. In the Worker → **Settings → Build**, use these settings:
 
    | Setting | Value |
    |---|---|
-   | Framework preset | React (Vite) |
    | Root directory | `frontend` |
    | Build command | `npm run build` |
-   | Build output directory | `dist` |
+   | Deploy command | `npx wrangler deploy` |
+   | Build variable | `NODE_VERSION` = `22` |
 
-3. Under **Settings → Variables and Secrets** (Production), add:
+3. In the Worker → **Settings → Variables and Secrets**, add:
 
    | Name | Type | Value |
    |---|---|---|
    | `API_ORIGIN` | Text | `https://<your-api>.onrender.com` |
    | `EDGE_SECRET` | Secret | the value copied from Render |
-   | `NODE_VERSION` | Text | `22` |
 
-4. Click **Deploy**. When it finishes, set Render's `FRONTEND_URL` to the Pages address, if you have not already. Invitation and password-reset links use it.
+4. Go to **Deployments → Retry build**. The site address is `https://nexops-ai.<account>.workers.dev`. Set Render's `FRONTEND_URL` to it.
 
 ## 4. Check the live site
 
@@ -79,7 +80,7 @@ The repository is `Nishanth091123/nexops-ai`, with the Claude GitHub App install
 
 | What you see | Cause and fix |
 |---|---|
-| Every page says "The API address is not configured" | `API_ORIGIN` or `EDGE_SECRET` is missing in Cloudflare. Add it and redeploy. |
+| Every page says "The API address is not configured" | `API_ORIGIN` or `EDGE_SECRET` is missing in the Worker's Variables and Secrets. Add it and redeploy. |
 | Sign-in fails with "Use the NexOps AI web address" | `EDGE_SECRET` differs between Render and Cloudflare. Copy it again and redeploy Pages. |
 | Render deploy stops at "Refusing to start in production" | The log names the setting, e.g. `FRONTEND_URL` must start with `https://`. |
 | First request takes about a minute | The free Render service was asleep; that is normal. |
