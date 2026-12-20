@@ -18,7 +18,7 @@ from tests.api.conftest import ADMIN, DEMO_PASSWORD
 
 pytestmark = pytest.mark.db
 
-SECRET = "edge-secret-for-tests-0123456789abcdef"
+SECRET = "edge-secret-for-tests-0123456789abcdef"  # gitleaks:allow (test-only value)
 
 
 @pytest.fixture
