@@ -11,7 +11,12 @@ export default defineConfig({
   timeout: 180_000,
   expect: { timeout: 90_000 },
   reporter: [['list']],
-  use: { baseURL: process.env.LIVE_URL, trace: 'retain-on-failure' },
+  use: {
+    baseURL: process.env.LIVE_URL,
+    trace: 'retain-on-failure',
+    // Behind a corporate/agent proxy, send browser and API checks through it.
+    proxy: process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY } : undefined,
+  },
   projects: [
     {
       name: 'chromium',
