@@ -77,7 +77,8 @@ test('admins cannot approve their own request; employees have no automation', as
 
 test('ML: risk scores on tickets, models page compares with the baseline', async ({ signIn }) => {
   const eng = await signIn(ENGINEER)
-  await eng.goto('/tickets')
+  // Oldest open tickets in the engineer's own queues were scored when the stack started.
+  await eng.goto('/tickets?status=new&status=triaged&status=in_progress&sort=created_at')
   await expect(eng.getByRole('columnheader', { name: 'Breach risk' })).toBeVisible()
   await eng.locator('tbody tr').filter({ hasText: '% risk' }).first().click()
   await expect(eng.getByTestId('sla-risk')).toBeVisible()

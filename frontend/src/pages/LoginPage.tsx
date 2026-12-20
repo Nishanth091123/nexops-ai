@@ -36,7 +36,7 @@ export function LoginPage() {
   })
 
   return (
-    <AuthLayout title="Sign in" subtitle="Use your work email to access NexOps AI.">
+    <AuthLayout title="Sign in" subtitle="Use your work email to access PraganyaDesk AI.">
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         <FormError message={error} />
         <Field label="Work email" error={formState.errors.email?.message}>

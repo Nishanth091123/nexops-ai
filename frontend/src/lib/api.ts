@@ -1,5 +1,5 @@
 /**
- * HTTP client for the NexOps AI API.
+ * HTTP client for the PraganyaDesk AI API.
  * - The access token lives only in memory; the refresh token is an HttpOnly cookie the
  *   browser sends to /api/v1/auth/refresh. The CSRF token is kept in localStorage so a
  *   page reload or a new tab can restore the session. It is not secret on its own: it only

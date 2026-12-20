@@ -78,10 +78,18 @@ def test_engineer_sees_only_own_group_tickets(login: Callable[..., Session]) -> 
     assert_error(desk.put(f"/tickets/{t['id']}/eta", json={"eta_at": None}), 404)
     listed = desk.get("/tickets", params={"limit": 100, "q": "Wi-Fi drops every hour"}).json()
     assert listed["items"] == []
+    my_groups = {
+        g["id"]
+        for g in admin.get("/assignment-groups").json()
+        if desk.user["id"] in {m["id"] for m in g["members"]}
+    }
     for item in desk.get("/tickets", params={"limit": 100}).json()["items"]:
-        group = (item["assignment_group"] or {}).get("name")
-        mine = (item["assignee"] or {}).get("id") == desk.user["id"]
-        assert group in {"Desktop Support", "Service Desk"} or mine, item["number"]
+        group = (item["assignment_group"] or {}).get("id")
+        mine = desk.user["id"] in {
+            (item["assignee"] or {}).get("id"),
+            item["requester"]["id"],
+        }
+        assert group in my_groups or mine, item["number"]
     # Managers see every department and group.
     assert admin.get(f"/tickets/{t['id']}").status_code == 200
 

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Download, Link2, Lock, Paperclip, Send, Star, Workflow } from 'lucide-react'
+import { ArrowLeft, Download, Link2, Lock, PackageSearch, Paperclip, Send, Star, Workflow } from 'lucide-react'
 import { api, download, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { dateTime, fileSize, relativeTime, STATUS_LABEL } from '../lib/format'
@@ -18,8 +18,22 @@ import { Field, Input, Select, Textarea } from '../components/ui/Field'
 import { EmptyState, ErrorState, LoadingBlock, Spinner } from '../components/ui/States'
 import { PriorityBadge, RiskBadge, SlaBadge, StatusBadge } from '../components/tickets/TicketBadges'
 import { AiPanel } from '../components/tickets/AiPanel'
+import { EmailButtons } from '../components/tickets/EmailButton'
+import { StatusTimeline } from '../components/tickets/StatusTimeline'
+import { EtaCard } from '../components/tickets/EtaCard'
+import { PartsPanel } from '../components/tickets/PartsPanel'
+import { ReportPanel } from '../components/tickets/ReportPanel'
+import { portalFor, type Portal } from '../lib/portal'
 
 type DialogKind = 'assign' | 'edit' | 'escalate' | 'resolve' | 'reopen' | 'rate' | 'link' | null
+type TabKey = 'conversation' | 'requirements' | 'report' | 'history' | 'related'
+const TAB_LABEL: Record<TabKey, string> = {
+  conversation: 'Conversation',
+  requirements: 'Requirements',
+  report: 'Management report',
+  history: 'History',
+  related: 'Related',
+}
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -37,7 +51,7 @@ export function TicketDetailPage() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const [dialog, setDialog] = useState<DialogKind>(null)
-  const [tab, setTab] = useState<'conversation' | 'history' | 'related'>('conversation')
+  const [tab, setTab] = useState<TabKey>('conversation')
   const ticket = useQuery({ queryKey: ['ticket', id], queryFn: () => api.get<TicketDetail>(`/tickets/${id}`) })
 
   const staff = can('ticket.update')
@@ -79,12 +93,14 @@ export function TicketDetailPage() {
   const canReopen = t.status === 'resolved' && (staff || isRequester)
   const canRate = isRequester && (t.status === 'resolved' || t.status === 'closed')
   const statusOptions = staff ? statusMenuOptions(t.status) : []
+  const portal: Portal = portalFor(user?.permissions ?? [])
+  const tabs: TabKey[] = staff ? ['conversation', 'requirements', 'report', 'history', 'related'] : ['conversation', 'history']
 
   return (
     <div className="mx-auto max-w-[1400px] space-y-5">
       <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-text-muted">
-        <Link to="/tickets" className="inline-flex items-center gap-1 hover:text-text">
-          <ArrowLeft className="size-4" /> Tickets
+        <Link to={portal === 'agent' ? '/agent' : '/tickets'} className="inline-flex items-center gap-1 hover:text-text">
+          <ArrowLeft className="size-4" /> {portal === 'employee' ? 'My tickets' : portal === 'agent' ? 'My queue' : 'Tickets'}
         </Link>
         <span aria-hidden>/</span>
         <span className="font-mono text-text">{t.number}</span>
@@ -94,14 +110,20 @@ export function TicketDetailPage() {
           <p className="font-mono text-sm text-text-muted">{t.number}</p>
           <h1 className="text-2xl font-semibold break-words">{t.title}</h1>
           <div className="flex flex-wrap gap-2">
-            <StatusBadge status={t.status} />
+            {portal === 'employee' && t.status === 'waiting_on_user' ? <Badge tone="warning">Waiting on you</Badge> : <StatusBadge status={t.status} />}
             <PriorityBadge priority={t.priority} />
             <SlaBadge state={t.sla_state} />
+            {t.waiting_for_parts && open && (
+              <Badge tone="warning">
+                <PackageSearch className="size-3" /> Waiting for parts
+              </Badge>
+            )}
             {t.escalation_level > 0 && <Badge tone="danger">Escalation level {t.escalation_level}</Badge>}
             {t.is_synthetic && <HonestyLabel kind="synthetic" />}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          <EmailButtons ticket={t} portal={portal} />
           {staff && statusOptions.length > 0 && (
             <Select
               aria-label="Change status"
@@ -159,6 +181,7 @@ export function TicketDetailPage() {
 
       <div className="grid gap-5 xl:grid-cols-3">
         <div className="space-y-5 xl:col-span-2">
+          {!staff && <StatusTimeline ticket={t} />}
           <Card className="rounded-panel">
             <h2 className="mb-2 text-sm font-semibold text-text-muted">Description</h2>
             <p className="whitespace-pre-wrap break-words">{t.description}</p>
@@ -171,27 +194,30 @@ export function TicketDetailPage() {
           </Card>
 
           <Card className="rounded-panel">
-            <div role="tablist" className="mb-4 flex gap-1 border-b border-border">
-              {(['conversation', 'history', ...(can('ticket.read.all') ? ['related'] : [])] as const).map((name) => (
+            <div role="tablist" className="mb-4 flex gap-1 overflow-x-auto border-b border-border">
+              {tabs.map((name) => (
                 <button
                   key={name}
                   role="tab"
                   aria-selected={tab === name}
-                  onClick={() => setTab(name as typeof tab)}
-                  className={cn('-mb-px border-b-2 px-3 py-2 text-sm capitalize', tab === name ? 'border-primary text-text' : 'border-transparent text-text-muted hover:text-text')}
+                  onClick={() => setTab(name)}
+                  className={cn('-mb-px shrink-0 border-b-2 px-3 py-2 text-sm', tab === name ? 'border-primary text-text' : 'border-transparent text-text-muted hover:text-text')}
                 >
-                  {name}
+                  {name === 'conversation' && staff ? 'Employee chat' : TAB_LABEL[name]}
                   {name === 'conversation' && ` (${t.comments.length})`}
                 </button>
               ))}
             </div>
             {tab === 'conversation' && <Conversation ticket={t} onChange={() => refresh()} />}
+            {tab === 'requirements' && <PartsPanel ticket={t} onChange={() => refresh()} />}
+            {tab === 'report' && <ReportPanel ticket={t} />}
             {tab === 'history' && <History ticketId={t.id} />}
             {tab === 'related' && <Related ticketId={t.id} onLink={() => setDialog('link')} canLink={staff} />}
           </Card>
         </div>
 
         <div className="space-y-5">
+          {staff && open && <EtaCard ticket={t} onSaved={(x) => refresh(x)} />}
           <SlaTargetsCard ticket={t} />
           {t.sla_risk && <SlaRiskCard risk={t.sla_risk} />}
           {can('ticket.read.all') && <AiPanel ticket={t} onApplied={() => refresh()} />}
@@ -253,8 +279,15 @@ export function TicketDetailPage() {
   )
 }
 
+const ROLE_BADGE: Record<string, { label: string; tone: 'neutral' | 'primary' | 'ai' }> = {
+  requester: { label: 'Employee', tone: 'neutral' },
+  engineer: { label: 'IT Engineer', tone: 'primary' },
+  manager: { label: 'Manager', tone: 'ai' },
+}
+
+/** Chat-style thread between the employee, the engineer and managers; internal notes stay with IT. */
 function Conversation({ ticket, onChange }: { ticket: TicketDetail; onChange: () => void }) {
-  const { can } = useAuth()
+  const { user, can } = useAuth()
   const toast = useToast()
   const [body, setBody] = useState('')
   const [internal, setInternal] = useState(false)
@@ -266,25 +299,38 @@ function Conversation({ ticket, onChange }: { ticket: TicketDetail; onChange: ()
     },
     onError: toast.error,
   })
+  const staff = can('ticket.note.internal')
   return (
     <div className="space-y-4">
-      {ticket.comments.length === 0 && <p className="text-sm text-text-muted">No comments yet.</p>}
-      <ul className="space-y-3">
-        {ticket.comments.map((c) => (
-          <li key={c.id} className={cn('rounded-card border p-3', c.is_internal ? 'border-warning/40 bg-warning/5' : 'border-border bg-surface-2/50')}>
-            <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-text-muted">
-              <span className="font-medium text-text">{c.author?.full_name ?? 'System'}</span>
-              {c.is_internal && (
-                <Badge tone="warning">
-                  <Lock className="size-3" /> Internal note
-                </Badge>
-              )}
-              {c.is_ai_generated && <HonestyLabel kind="ai-suggestion" />}
-              <span title={dateTime(c.created_at)}>{relativeTime(c.created_at)}</span>
-            </div>
-            <p className="text-sm whitespace-pre-wrap break-words">{c.body}</p>
-          </li>
-        ))}
+      {ticket.comments.length === 0 && <p className="text-sm text-text-muted">No messages yet. {staff ? 'Reply to the employee or add an internal note.' : 'Write to IT support below.'}</p>}
+      <ul className="space-y-3" aria-label="Conversation">
+        {ticket.comments.map((c) => {
+          const mine = c.author?.id === user?.id
+          const badge = c.author_role ? ROLE_BADGE[c.author_role] : null
+          return (
+            <li key={c.id} className={cn('flex', mine ? 'justify-end' : 'justify-start')} data-testid="comment">
+              <div
+                className={cn(
+                  'max-w-[85%] rounded-2xl border px-3.5 py-2.5',
+                  c.is_internal ? 'border-warning/40 bg-warning/5' : mine ? 'rounded-br-sm border-primary/40 bg-primary/15' : 'rounded-bl-sm border-border bg-surface-2/60',
+                )}
+              >
+                <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-text-muted">
+                  <span className="font-medium text-text">{mine ? 'You' : (c.author?.full_name ?? 'System')}</span>
+                  {badge && <Badge tone={badge.tone}>{badge.label}</Badge>}
+                  {c.is_internal && (
+                    <Badge tone="warning">
+                      <Lock className="size-3" /> Internal note
+                    </Badge>
+                  )}
+                  {c.is_ai_generated && <HonestyLabel kind="ai-suggestion" />}
+                  <span title={dateTime(c.created_at)}>{relativeTime(c.created_at)}</span>
+                </div>
+                <p className="text-sm whitespace-pre-wrap break-words">{c.body}</p>
+              </div>
+            </li>
+          )
+        })}
       </ul>
       {ticket.status !== 'closed' ? (
         <form
@@ -294,18 +340,36 @@ function Conversation({ ticket, onChange }: { ticket: TicketDetail; onChange: ()
           }}
           className="space-y-2"
         >
-          <Textarea aria-label="Write a reply" value={body} onChange={(e) => setBody(e.target.value)} maxLength={10000} placeholder={internal ? 'Internal note (only IT staff can see this)' : 'Write a reply'} rows={3} />
-          <div className="flex items-center justify-between gap-2">
-            {can('ticket.note.internal') ? (
-              <label className="inline-flex items-center gap-2 text-sm text-text-muted">
-                <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} className="accent-warning" />
-                Internal note
-              </label>
-            ) : (
-              <span />
-            )}
-            <Button type="submit" disabled={!body.trim() || send.isPending}>
-              {send.isPending ? <Spinner className="size-4 text-white" /> : <Send className="size-4" />} Send
+          {staff && (
+            <div role="radiogroup" aria-label="Message type" className="inline-flex rounded-control border border-border p-0.5 text-sm">
+              {[
+                { value: false, label: 'Reply to employee' },
+                { value: true, label: 'Internal note' },
+              ].map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  role="radio"
+                  aria-checked={internal === o.value}
+                  onClick={() => setInternal(o.value)}
+                  className={cn('rounded-[6px] px-3 py-1', internal === o.value ? (o.value ? 'bg-warning/20 text-warning' : 'bg-primary/20 text-text') : 'text-text-muted hover:text-text')}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <Textarea
+            aria-label="Write a reply"
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            maxLength={10000}
+            placeholder={internal ? 'Internal note (only IT staff and managers can see this)' : staff ? 'Reply to the employee (they get a notification)' : 'Write to IT support'}
+            rows={3}
+          />
+          <div className="flex items-center justify-end gap-2">
+            <Button type="submit" variant={internal ? 'secondary' : 'primary'} disabled={!body.trim() || send.isPending}>
+              {send.isPending ? <Spinner className="size-4 text-white" /> : <Send className="size-4" />} {internal ? 'Add note' : 'Send'}
             </Button>
           </div>
         </form>
@@ -334,6 +398,13 @@ const EVENT_LABEL: Record<string, string> = {
   automation_rejected: 'rejected an automation:',
   automation_cancelled: 'cancelled an automation:',
   automation_executed: 'ran an automation:',
+  eta_set: 'set the expected fix date',
+  part_requested: 'requested a part:',
+  part_approved: 'approved a part:',
+  part_rejected: 'rejected a part:',
+  part_status: 'updated a part:',
+  report_saved: 'saved the management report',
+  report_updated: 'updated the management report',
 }
 
 function History({ ticketId }: { ticketId: string }) {
@@ -359,7 +430,7 @@ function History({ ticketId }: { ticketId: string }) {
             </span>
           )}
           {h.event === 'field_changed' && !['priority', 'severity', 'title'].includes(h.field ?? '') && <span> {h.field}</span>}
-          {h.event.startsWith('automation_') && <span> {h.new_value}</span>}
+          {(h.event.startsWith('automation_') || h.event.startsWith('part_')) && <span> {h.new_value}</span>}
           <span className="block text-xs text-text-subtle">{dateTime(h.created_at)}</span>
         </li>
       ))}

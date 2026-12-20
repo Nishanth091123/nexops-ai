@@ -16,7 +16,7 @@ export const ADMIN_SECTIONS = [
 
 export const ADMIN_PERMISSIONS: string[] = ADMIN_SECTIONS.map((s) => s.permission)
 
-export const ROLE_LABEL: Record<string, string> = { it_admin: 'IT Administrator', it_engineer: 'IT Engineer', employee: 'Employee' }
+export const ROLE_LABEL: Record<string, string> = { owner: 'Owner', it_admin: 'IT Manager', it_engineer: 'IT Engineer', employee: 'Employee' }
 
 /** Minutes to a short human duration, e.g. 90 -> "1h 30m", 2880 -> "2d". */
 export function formatMinutes(total: number): string {

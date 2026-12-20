@@ -1,4 +1,4 @@
-# NexOps AI design system
+# PraganyaDesk AI design system
 
 Direction: the dark navy support dashboard reference (KPI cards, charts, Copilot side panel).
 Tokens are implemented once, as a Tailwind v4 `@theme` block in `frontend/src/styles/tokens.css`,

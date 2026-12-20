@@ -1,4 +1,4 @@
-# NexOps AI
+# PraganyaDesk AI
 
 An AI-assisted IT Service Management platform: ticketing with SLAs, AI triage, a
 knowledge-base Copilot with citations, SLA-breach prediction, and approval-gated automation.

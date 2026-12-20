@@ -56,6 +56,8 @@ export interface Comment {
   body: string
   is_internal: boolean
   is_ai_generated: boolean
+  /** Badge in the conversation: the person who raised it, an engineer, or a manager. */
+  author_role?: 'requester' | 'engineer' | 'manager' | null
   created_at: string
 }
 export interface Attachment { id: string; filename: string; content_type: string; size_bytes: number; created_at: string }
@@ -75,6 +77,11 @@ export interface TicketDetail extends TicketSummary {
   department: CategoryRef | null
   /** SLA-breach prediction from the trained model (IT staff only; null when not scored). */
   sla_risk?: SlaRisk | null
+  /** Expected fix date set by the engineer and shown to the requester. */
+  eta_at?: string | null
+  waiting_for_parts?: boolean
+  requester_email?: string | null
+  assignee_email?: string | null
   comments: Comment[]
   attachments: Attachment[]
 }

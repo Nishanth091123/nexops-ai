@@ -1,7 +1,8 @@
 import { ADMIN, EMPLOYEE, ENGINEER, expect, stamp, test } from '../support/fixtures'
 
-// Flow 1 from the Stage 1 doc: employee submits -> AI triage suggests -> engineer decides,
-// assigns, works and resolves -> employee sees the result and rates it -> audit trail.
+// Flow 1 from the Stage 1 doc: employee submits -> AI triage suggests -> the IT Manager decides
+// and reassigns -> the engineer works and resolves -> employee sees the result and rates it ->
+// audit trail. (Engineers only see their own groups' tickets, so the manager routes it.)
 test('core ticket lifecycle across all three roles', async ({ signIn }) => {
   const s = stamp()
   const title = `E2E laptop VPN drops ${s}`
@@ -18,26 +19,28 @@ test('core ticket lifecycle across all three roles', async ({ signIn }) => {
   const url = new URL(emp.url()).pathname
   await expect(emp.getByRole('heading', { name: title })).toBeVisible()
 
-  const eng = await signIn(ENGINEER)
-  await eng.goto(url)
-  await expect(eng.getByText('AI assistance')).toBeVisible()
-  await eng.getByRole('button', { name: 'Accept' }).click()
-  await expect(eng.getByText('accepted', { exact: false }).first()).toBeVisible()
+  const mgr = await signIn(ADMIN)
+  await mgr.goto(url)
+  await expect(mgr.getByText('AI assistance')).toBeVisible()
+  await mgr.getByRole('button', { name: 'Accept' }).click()
+  await expect(mgr.getByText('accepted', { exact: false }).first()).toBeVisible()
 
-  await eng.getByRole('button', { name: 'Assign', exact: true }).click()
-  const assign = eng.getByRole('dialog')
+  await mgr.getByRole('button', { name: 'Assign', exact: true }).click()
+  const assign = mgr.getByRole('dialog')
   await assign.getByLabel('Assignment group').selectOption({ label: 'Desktop Support' })
   await assign.getByLabel('Assignee').selectOption({ label: 'Arjun Mehta' })
   await assign.getByRole('button', { name: /^(assign|save)/i }).last().click()
-  await expect(eng.getByText('Arjun Mehta').first()).toBeVisible()
+  await expect(mgr.getByText('Arjun Mehta').first()).toBeVisible()
 
+  const eng = await signIn(ENGINEER)
+  await eng.goto(url)
+  await eng.getByRole('radio', { name: 'Internal note' }).click()
   await eng.getByLabel('Write a reply').fill(`Internal ${s}: user's home router firmware is old.`)
-  await eng.getByLabel('Internal note').check()
-  await eng.getByRole('button', { name: 'Send' }).click()
+  await eng.getByRole('button', { name: 'Add note' }).click()
   await expect(eng.getByText(`Internal ${s}`)).toBeVisible()
-  // The internal-note switch stays on after sending (safer default); switch it off to reply.
-  await expect(eng.getByLabel('Internal note')).toBeChecked()
-  await eng.getByLabel('Internal note').uncheck()
+  // The internal-note choice stays on after sending (safer default); switch back to reply.
+  await expect(eng.getByRole('radio', { name: 'Internal note' })).toHaveAttribute('aria-checked', 'true')
+  await eng.getByRole('radio', { name: 'Reply to employee' }).click()
   await eng.getByLabel('Write a reply').fill(`Public ${s}: please switch the VPN profile to TCP.`)
   await eng.getByRole('button', { name: 'Send' }).click()
   await expect(eng.getByText(`Public ${s}`)).toBeVisible()
@@ -57,12 +60,11 @@ test('core ticket lifecycle across all three roles', async ({ signIn }) => {
   await emp.getByRole('button', { name: 'Submit rating' }).click()
   await expect(emp.getByRole('button', { name: 'Rated 5/5' })).toBeVisible()
 
-  const admin = await signIn(ADMIN)
-  await admin.goto('/admin/audit')
-  await admin.getByLabel('Action starts with').fill('ticket.')
-  await admin.getByRole('button', { name: 'Apply' }).click()
-  await expect(admin.getByText('ticket.resolved').first()).toBeVisible()
-  await expect(admin.getByText('ticket.rated').first()).toBeVisible()
+  await mgr.goto('/admin/audit')
+  await mgr.getByLabel('Action starts with').fill('ticket.')
+  await mgr.getByRole('button', { name: 'Apply' }).click()
+  await expect(mgr.getByText('ticket.resolved').first()).toBeVisible()
+  await expect(mgr.getByText('ticket.rated').first()).toBeVisible()
 })
 
 test('ticket list, search, filters and the dashboard work from live data', async ({ signIn }) => {

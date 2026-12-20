@@ -1,5 +1,5 @@
 /*
- * NexOps AI design tokens. Single source of truth, documented in docs/design-system/README.md.
+ * PraganyaDesk AI design tokens. Single source of truth, documented in docs/design-system/README.md.
  * `static` keeps every variable in the CSS output (charts read them at runtime).
  * Tailwind v4 turns every --color-* / --font-* / --radius-* below into utilities
  * (bg-surface, text-ai-soft, border-border, rounded-card, font-mono, ...).

@@ -85,6 +85,15 @@ class Handler(BaseHTTPRequestHandler):
                     "justification": "Karthik is locked out after failed sign-ins.",
                 }
             )
+        elif "management report" in system:
+            text = json.dumps(
+                {
+                    "summary": "Laptop charger stopped working; replaced it.",
+                    "root_cause": "Faulty charger cable.",
+                    "fix": "Replaced the charger and confirmed the laptop charges.",
+                    "parts_used": "1 x 65W USB-C charger",
+                }
+            )
         elif "triage" in system:
             text = json.dumps(CLASSIFY)
         elif "summar" in system:

@@ -1,5 +1,6 @@
-/** The first screen a user lands on after sign-in, by permission. */
+import { PORTAL_HOME, portalFor } from './portal'
+
+/** The first screen a user lands on after sign-in: the home of their portal. */
 export function homeFor(permissions: string[]): string {
-  if (permissions.includes('dashboard.view')) return '/dashboard'
-  return permissions.includes('ticket.create') ? '/portal' : '/tickets'
+  return PORTAL_HOME[portalFor(permissions)]
 }

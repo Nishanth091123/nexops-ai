@@ -41,14 +41,24 @@ export function TrendChart({ data }: { data: TrendPoint[] }) {
 
 const PALETTE = ['var(--color-primary)', 'var(--color-success)', 'var(--color-warning)', 'var(--color-ai)', 'var(--color-teal)', 'var(--color-danger)', 'var(--color-text-muted)']
 
-export function CategoryChart({ data }: { data: CategoryShare[] }) {
+export function CategoryChart({ data, onSelect }: { data: CategoryShare[]; onSelect?: (category: string) => void }) {
   const total = data.reduce((s, d) => s + d.count, 0)
   return (
     <div className="flex flex-col items-center gap-4 sm:flex-row">
       <div className="relative size-44 shrink-0" role="img" aria-label="Share of tickets by category">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
-            <Pie data={data} dataKey="count" nameKey="category" innerRadius="62%" outerRadius="100%" paddingAngle={2} stroke="none">
+            <Pie
+              data={data}
+              dataKey="count"
+              nameKey="category"
+              innerRadius="62%"
+              outerRadius="100%"
+              paddingAngle={2}
+              stroke="none"
+              className={onSelect ? 'cursor-pointer' : undefined}
+              onClick={(_, index) => { const d = data[index]; if (d) onSelect?.(d.category) }}
+            >
               {data.map((d, i) => (
                 <Cell key={d.category} fill={PALETTE[i % PALETTE.length]} />
               ))}
@@ -65,10 +75,18 @@ export function CategoryChart({ data }: { data: CategoryShare[] }) {
       </div>
       <ul className="w-full space-y-2 text-sm">
         {data.map((d, i) => (
-          <li key={d.category} className="flex items-center gap-2">
-            <span aria-hidden className="size-2.5 rounded-full" style={{ background: PALETTE[i % PALETTE.length] }} />
-            <span className="flex-1 text-text-muted">{d.category}</span>
-            <span className="tabular-nums">{(d.share * 100).toFixed(0)}%</span>
+          <li key={d.category}>
+            <button
+              type="button"
+              disabled={!onSelect}
+              onClick={() => onSelect?.(d.category)}
+              className="flex w-full items-center gap-2 rounded px-1 text-left enabled:hover:bg-surface-2"
+              title={onSelect ? `Show ${d.category} tickets` : undefined}
+            >
+              <span aria-hidden className="size-2.5 rounded-full" style={{ background: PALETTE[i % PALETTE.length] }} />
+              <span className="flex-1 text-text-muted">{d.category}</span>
+              <span className="tabular-nums">{(d.share * 100).toFixed(0)}%</span>
+            </button>
           </li>
         ))}
       </ul>

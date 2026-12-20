@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { createBrowserRouter } from 'react-router'
+import { createBrowserRouter, Navigate } from 'react-router'
 import { Home, PublicOnly, RequireAuth, RequirePermission } from './components/layout/RouteGuards'
 import { AppShell } from './components/layout/AppShell'
 import { LoginPage } from './pages/LoginPage'
@@ -32,6 +32,9 @@ const RequestsPage = lazy(() => import('./pages/automation/AutomationPages').the
 const EnvironmentPage = lazy(() => import('./pages/automation/AutomationPages').then((m) => ({ default: m.EnvironmentPage })))
 const NewRequestPage = lazy(() => import('./pages/automation/NewRequestPage').then((m) => ({ default: m.NewRequestPage })))
 const RequestDetailPage = lazy(() => import('./pages/automation/RequestDetailPage').then((m) => ({ default: m.RequestDetailPage })))
+const ApprovalsPage = lazy(() => import('./pages/manage/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })))
+const ReportsPage = lazy(() => import('./pages/manage/ReportsPage').then((m) => ({ default: m.ReportsPage })))
+const DepartmentsViewPage = lazy(() => import('./pages/manage/DepartmentsViewPage').then((m) => ({ default: m.DepartmentsViewPage })))
 const AuditPage = lazy(() => import('./pages/admin/AuditPage').then((m) => ({ default: m.AuditPage })))
 
 export const router = createBrowserRouter([
@@ -49,7 +52,14 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Home /> },
       { path: 'portal', element: <PortalPage /> },
-      { path: 'dashboard', element: <RequirePermission permission="dashboard.view"><DashboardPage /></RequirePermission> },
+      // Management console (IT Manager, Owner)
+      { path: 'manage', element: <RequirePermission permission="dashboard.view"><DashboardPage /></RequirePermission> },
+      { path: 'manage/approvals', element: <RequirePermission permission="dashboard.view"><ApprovalsPage /></RequirePermission> },
+      { path: 'manage/reports', element: <RequirePermission permission="analytics.view"><ReportsPage /></RequirePermission> },
+      { path: 'manage/departments', element: <RequirePermission permission="dashboard.view"><DepartmentsViewPage /></RequirePermission> },
+      { path: 'dashboard', element: <Navigate to="/manage" replace /> },
+      // Agent workspace (IT engineers): their own groups' queue
+      { path: 'agent', element: <RequirePermission permission="ticket.update"><TicketsPage /></RequirePermission> },
       { path: 'tickets', element: <TicketsPage /> },
       { path: 'tickets/new', element: <NewTicketPage /> },
       { path: 'tickets/:id', element: <TicketDetailPage /> },

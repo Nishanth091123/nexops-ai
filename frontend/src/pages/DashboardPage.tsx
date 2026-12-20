@@ -14,6 +14,10 @@ import { Select } from '../components/ui/Field'
 import { EmptyState, ErrorState, LoadingBlock, Skeleton } from '../components/ui/States'
 import { KpiCard } from '../components/dashboard/KpiCard'
 import { CategoryChart, TrendChart } from '../components/dashboard/Charts'
+import { CriticalBanner } from '../components/dashboard/CriticalBanner'
+import { OPEN_STATUSES } from '../lib/tickets'
+import { useNow } from '../lib/useNow'
+import type { Category } from '../lib/types'
 import { TicketTable } from '../components/tickets/TicketTable'
 import { PriorityBadge, RiskBadge } from '../components/tickets/TicketBadges'
 import type { SlaRiskList } from '../lib/predictions'
@@ -60,6 +64,15 @@ export function DashboardPage() {
   const workload = useQuery({ queryKey: ['dashboard', 'workload'], queryFn: () => api.get<WorkloadRow[]>('/dashboard/workload') })
   const activity = useQuery({ queryKey: ['dashboard', 'activity'], queryFn: () => api.get<ActivityItem[]>('/dashboard/activity', { limit: 8 }) })
   const recent = useQuery({ queryKey: ['tickets', 'recent'], queryFn: () => api.get<Page<TicketSummary>>('/tickets', { limit: 6 }) })
+  const categoryList = useQuery({ queryKey: ['categories'], queryFn: () => api.get<Category[]>('/ticket-categories') })
+  // Drill-down targets: every card and chart opens the ticket list with the same filter.
+  const now = useNow(3_600_000)
+  const since = `created_from=${encodeURIComponent(new Date(now - { '7d': 7, '30d': 30, '90d': 90 }[range] * 86_400_000).toISOString())}`
+  const openQs = OPEN_STATUSES.map((st) => `status=${st}`).join('&')
+  const openCategory = (name: string) => {
+    const id = categoryList.data?.find((c) => c.name === name)?.id
+    void navigate(id ? `/tickets?category_id=${id}&${since}` : `/tickets?${since}`)
+  }
 
   const exportCsv = async () => {
     setExporting(true)
@@ -83,7 +96,7 @@ export function DashboardPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Welcome back, {firstName}</h1>
-          <p className="text-sm text-text-muted">Here is what is happening with IT support today.</p>
+          <p className="text-sm text-text-muted">Management console: every card, chart and number opens the tickets behind it.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {s?.contains_synthetic && <HonestyLabel kind="synthetic" />}
@@ -103,6 +116,8 @@ export function DashboardPage() {
         </div>
       </div>
 
+      <CriticalBanner />
+
       {summary.isError ? (
         <Card>
           <ErrorState error={summary.error} onRetry={() => void summary.refetch()} />
@@ -113,12 +128,12 @@ export function DashboardPage() {
             ? Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-32 rounded-panel" />)
             : (
               <>
-                <KpiCard label="Total tickets" kpi={s.total} icon={Ticket} accent="primary" series={created} />
-                <KpiCard label="Open now" kpi={s.open} icon={FolderOpen} accent="teal" lowerIsBetter />
-                <KpiCard label="Resolved" kpi={s.resolved} icon={CheckCircle2} accent="success" series={resolved} />
-                <KpiCard label="Avg resolution" kpi={s.avg_resolution_hours} icon={Clock} accent="warning" lowerIsBetter />
-                <KpiCard label="SLA compliance" kpi={s.sla_compliance} icon={UserCheck} accent="success" />
-                <KpiCard label="Satisfaction" kpi={s.satisfaction} icon={Star} accent="ai" />
+                <KpiCard label="Total tickets" kpi={s.total} icon={Ticket} accent="primary" series={created} to={`/tickets?${since}`} />
+                <KpiCard label="Open now" kpi={s.open} icon={FolderOpen} accent="teal" lowerIsBetter to={`/tickets?${openQs}&view=open`} />
+                <KpiCard label="Resolved" kpi={s.resolved} icon={CheckCircle2} accent="success" series={resolved} to={`/tickets?status=resolved&status=closed&${since}`} />
+                <KpiCard label="Avg resolution" kpi={s.avg_resolution_hours} icon={Clock} accent="warning" lowerIsBetter to={`/tickets?status=resolved&status=closed&${since}`} />
+                <KpiCard label="SLA compliance" kpi={s.sla_compliance} icon={UserCheck} accent="success" to={`/tickets?sla=breached&${since}`} />
+                <KpiCard label="Satisfaction" kpi={s.satisfaction} icon={Star} accent="ai" to={`/tickets?status=resolved&status=closed&${since}`} />
               </>
             )}
         </div>
@@ -134,7 +149,7 @@ export function DashboardPage() {
           ) : categories.isError ? (
             <ErrorState error={categories.error} onRetry={() => void categories.refetch()} />
           ) : categories.data?.length ? (
-            <CategoryChart data={categories.data} />
+            <CategoryChart data={categories.data} onSelect={openCategory} />
           ) : (
             <EmptyState title="No tickets in this range" />
           )}
@@ -154,7 +169,16 @@ export function DashboardPage() {
         >
           {recent.isLoading ? <LoadingBlock rows={5} /> : recent.isError ? <ErrorState error={recent.error} onRetry={() => void recent.refetch()} /> : recent.data?.items.length ? <TicketTable tickets={recent.data.items} compact /> : <EmptyState title="No tickets yet" />}
         </Panel>
-        <Panel title="Team workload" icon={UserCheck} className="xl:col-span-2">
+        <Panel
+          title="Team workload"
+          icon={UserCheck}
+          className="xl:col-span-2"
+          action={
+            <Link to="/manage/departments" className="text-sm text-primary-soft hover:underline">
+              Departments & teams →
+            </Link>
+          }
+        >
           {workload.isLoading ? (
             <LoadingBlock rows={5} />
           ) : workload.isError ? (

@@ -5,7 +5,7 @@ import { EMPLOYEE, ENGINEER, expect, stamp, test } from '../support/fixtures'
 
 test('employee: knowledge base respects visibility; search, read and rate', async ({ signIn }) => {
   const emp = await signIn(EMPLOYEE)
-  await emp.getByRole('link', { name: 'Knowledge base' }).click()
+  await emp.getByRole('link', { name: 'Help center' }).click()
   await expect(emp.getByText('Reset your password with self-service')).toBeVisible()
   await expect(emp.getByText('Internal websites do not open (DNS problems)')).toHaveCount(0)
   await expect(emp.getByRole('button', { name: 'Upload document' })).toHaveCount(0)

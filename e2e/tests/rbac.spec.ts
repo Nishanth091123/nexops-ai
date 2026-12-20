@@ -3,10 +3,11 @@ import { EMPLOYEE, EMPLOYEE_2, ENGINEER, expect, test } from '../support/fixture
 test('employee sees only their own work and no staff screens', async ({ signIn }) => {
   const emp = await signIn(EMPLOYEE)
   await expect(emp).toHaveURL(/\/portal/)
-  for (const name of ['Dashboard', 'Administration', 'Automation']) {
+  await expect(emp.getByTestId('portal-name')).toHaveText('Employee portal')
+  for (const name of ['Dashboard', 'Administration', 'Automation', 'Approvals', 'Reports']) {
     await expect(emp.getByRole('link', { name })).toHaveCount(0)
   }
-  for (const path of ['/dashboard', '/admin/users', '/admin/audit', '/automation', '/kb/new']) {
+  for (const path of ['/manage', '/manage/approvals', '/manage/reports', '/agent', '/admin/users', '/admin/audit', '/automation', '/kb/new']) {
     await emp.goto(path)
     await emp.waitForURL((u) => u.pathname !== path)
   }
@@ -31,12 +32,18 @@ test("another employee's ticket link shows not found", async ({ signIn }) => {
   await expect(b.getByText('Only Karthik and IT staff may read this ticket.')).toHaveCount(0)
 })
 
-test('engineer works tickets but has no administration', async ({ signIn }) => {
+test('engineer gets the agent workspace with no management or administration', async ({ signIn }) => {
   const eng = await signIn(ENGINEER)
-  await expect(eng).toHaveURL(/\/dashboard/)
-  await expect(eng.getByRole('link', { name: 'Administration' })).toHaveCount(0)
-  await eng.goto('/admin/users')
-  await eng.waitForURL('**/dashboard')
+  await expect(eng).toHaveURL(/\/agent/)
+  await expect(eng.getByTestId('portal-name')).toHaveText('Agent workspace')
+  await expect(eng.getByRole('heading', { name: 'My queue' })).toBeVisible()
+  for (const name of ['Dashboard', 'Administration', 'Approvals', 'Reports']) {
+    await expect(eng.getByRole('link', { name })).toHaveCount(0)
+  }
+  for (const path of ['/admin/users', '/manage', '/manage/reports']) {
+    await eng.goto(path)
+    await eng.waitForURL('**/agent')
+  }
   await eng.goto('/automation')
   await expect(eng.getByRole('heading', { name: /Automation/ }).first()).toBeVisible()
 })

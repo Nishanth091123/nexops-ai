@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: NexOps AI API
+  title: PraganyaDesk AI API
   version: 0.1.0
   summary: AI-powered IT Service Management and intelligent IT operations platform.
   description: |

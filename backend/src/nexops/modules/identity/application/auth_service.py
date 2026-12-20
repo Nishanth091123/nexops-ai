@@ -294,7 +294,7 @@ def request_password_reset(db: Session, settings: Settings, email: str) -> None:
     link = f"{settings.frontend_url.rstrip('/')}/reset-password?token={token}"
     send_email(
         user.email,
-        "Reset your NexOps AI password",
+        "Reset your PraganyaDesk AI password",
         f"Hello {user.full_name},\n\nUse this link within {settings.password_reset_minutes} "
         f"minutes to set a new password:\n{link}\n\n"
         "If you did not ask for this, ignore this email.",

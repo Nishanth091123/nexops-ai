@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react'
+import { Link } from 'react-router'
 import { Area, AreaChart, ResponsiveContainer } from 'recharts'
 import { changePercent } from '../../lib/format'
 import { cn } from '../../lib/cn'
@@ -20,6 +21,8 @@ interface KpiCardProps {
   accent: keyof typeof ACCENTS
   lowerIsBetter?: boolean
   series?: number[]
+  /** Drill-down: the card opens this filtered ticket list. */
+  to?: string
 }
 
 function formatValue(kpi: Kpi): string {
@@ -36,13 +39,13 @@ function formatValue(kpi: Kpi): string {
   }
 }
 
-export function KpiCard({ label, kpi, icon: Icon, accent, lowerIsBetter = false, series }: KpiCardProps) {
+export function KpiCard({ label, kpi, icon: Icon, accent, lowerIsBetter = false, series, to }: KpiCardProps) {
   const change = kpi.unit === 'percent' && kpi.value !== null && kpi.previous !== null ? kpi.value - kpi.previous : changePercent(kpi.value, kpi.previous)
   const good = change === null || change === 0 ? null : lowerIsBetter ? change < 0 : change > 0
   const Arrow = change === null || Math.abs(change) < 0.05 ? Minus : change > 0 ? ArrowUpRight : ArrowDownRight
   const a = ACCENTS[accent]
-  return (
-    <div className={cn('relative overflow-hidden rounded-panel border border-border bg-gradient-to-br p-4 transition-transform hover:-translate-y-0.5', a.card)}>
+  const body = (
+    <>
       <div className="flex items-start gap-3">
         <span aria-hidden className={cn('grid size-11 shrink-0 place-items-center rounded-full bg-gradient-to-br text-white shadow-lg', a.icon)}>
           <Icon className="size-5" />
@@ -73,6 +76,14 @@ export function KpiCard({ label, kpi, icon: Icon, accent, lowerIsBetter = false,
           </div>
         )}
       </div>
-    </div>
+    </>
+  )
+  const cls = cn('relative block overflow-hidden rounded-panel border border-border bg-gradient-to-br p-4 transition-transform hover:-translate-y-0.5', a.card, to && 'hover:border-primary/60')
+  return to ? (
+    <Link to={to} className={cls} aria-label={`${label}: open the matching tickets`}>
+      {body}
+    </Link>
+  ) : (
+    <div className={cls}>{body}</div>
   )
 }

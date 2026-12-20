@@ -9,6 +9,7 @@ import { relativeTime } from '../lib/format'
 import { OPEN_STATUSES } from '../lib/tickets'
 import type { Category, Page, TicketSummary } from '../lib/types'
 import { Button } from '../components/ui/Button'
+import { Badge } from '../components/ui/Badge'
 import { Card } from '../components/ui/Card'
 import { Input } from '../components/ui/Field'
 import { EmptyState, ErrorState, LoadingBlock } from '../components/ui/States'
@@ -49,7 +50,7 @@ export function PortalPage() {
   return (
     <div className="mx-auto max-w-[1200px] space-y-6">
       <section className="rounded-panel border border-border bg-gradient-to-br from-primary/25 via-surface to-teal/15 px-6 py-8 md:px-10">
-        <p className="text-sm text-text-muted">IT Service Portal</p>
+        <p className="text-sm text-text-muted">Praganya Tech Solutions · IT service portal</p>
         <h1 className="mt-1 text-2xl font-semibold md:text-3xl">Hi {user?.full_name.split(' ')[0]}, how can we help today?</h1>
         <form role="search" onSubmit={search} className="mt-5 flex max-w-2xl flex-col gap-2 sm:flex-row">
           <div className="relative flex-1">
@@ -129,8 +130,11 @@ export function PortalPage() {
                 <li key={t.id}>
                   <Link to={`/tickets/${t.id}`} className="flex items-center gap-3 py-2.5 hover:text-primary-soft">
                     <span className="font-mono text-xs text-text-muted">{t.number}</span>
-                    <span className="min-w-0 flex-1 truncate font-medium">{t.title}</span>
-                    <StatusBadge status={t.status} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{t.title}</span>
+                      <span className="block truncate text-xs text-text-muted">{t.assignee ? `With ${t.assignee.full_name}` : t.assignment_group ? `Queued for ${t.assignment_group.name}` : 'Waiting for IT'}</span>
+                    </span>
+                    {t.status === 'waiting_on_user' ? <Badge tone="warning">Waiting on you</Badge> : <StatusBadge status={t.status} />}
                     <span className="hidden w-24 text-right text-xs text-text-muted sm:block">{relativeTime(t.created_at)}</span>
                   </Link>
                 </li>

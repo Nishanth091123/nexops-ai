@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Filter, Plus, Search, X } from 'lucide-react'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import { portalFor } from '../lib/portal'
 import { STATUS_LABEL } from '../lib/format'
 import { OPEN_STATUSES } from '../lib/tickets'
 import type { Category, Page, TicketSummary } from '../lib/types'
@@ -13,7 +14,9 @@ import { Input, Select } from '../components/ui/Field'
 import { EmptyState, ErrorState, LoadingBlock, Spinner } from '../components/ui/States'
 import { TicketTable } from '../components/tickets/TicketTable'
 
-const FILTER_KEYS = ['q', 'status', 'priority', 'category_id', 'assignee_id', 'sla', 'sort', 'my_groups'] as const
+const FILTER_KEYS = ['q', 'status', 'priority', 'category_id', 'assignee_id', 'sla', 'sort', 'my_groups', 'department_id', 'group_id', 'created_from', 'created_to'] as const
+// Filters set by the management dashboard drill-down (no dropdown of their own).
+const DRILL_KEYS = ['department_id', 'group_id', 'created_from', 'created_to'] as const
 
 interface TicketQueues { mine: number; my_groups: number; unassigned: number; at_risk: number; breached: number; open: number }
 type QueueKey = keyof TicketQueues | 'all'
@@ -36,8 +39,9 @@ const EMPLOYEE_VIEWS: { key: string; label: string; params: [string, string][] }
 ]
 
 export function TicketsPage() {
-  const { can } = useAuth()
+  const { user, can } = useAuth()
   const staff = can('ticket.read.all')
+  const portal = portalFor(user?.permissions ?? [])
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const urlQ = params.get('q') ?? ''
@@ -58,9 +62,15 @@ export function TicketsPage() {
     category_id: params.get('category_id') ?? undefined,
     assignee_id: params.get('assignee_id') ?? undefined,
     sla: params.get('sla') ?? undefined,
-    sort: params.get('sort') ?? undefined,
+    // The agent queue is worked in priority order by default.
+    sort: params.get('sort') ?? (portal === 'agent' ? 'priority' : undefined),
     my_groups: params.get('my_groups') ?? undefined,
+    department_id: params.get('department_id') ?? undefined,
+    group_id: params.get('group_id') ?? undefined,
+    created_from: params.get('created_from') ?? undefined,
+    created_to: params.get('created_to') ?? undefined,
   }
+  const drilled = DRILL_KEYS.filter((k) => params.get(k))
   const queues = useQuery({ queryKey: ['tickets', 'queues'], queryFn: () => api.get<TicketQueues>('/tickets/queues'), enabled: staff })
   const views = staff ? STAFF_VIEWS : EMPLOYEE_VIEWS
   const activeView = params.get('view') ?? 'all'
@@ -95,8 +105,14 @@ export function TicketsPage() {
     <div className="mx-auto max-w-[1400px] space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">{staff ? 'Tickets' : 'My tickets'}</h1>
-          <p className="text-sm text-text-muted">{staff ? 'All tickets in the workspace.' : 'Requests you have raised with IT.'}</p>
+          <h1 className="text-2xl font-semibold">{portal === 'agent' ? 'My queue' : staff ? 'All tickets' : 'My tickets'}</h1>
+          <p className="text-sm text-text-muted">
+            {portal === 'agent'
+              ? 'Tickets for your support groups and tickets assigned to you, most urgent first.'
+              : staff
+                ? 'Every department and support team.'
+                : 'Requests you have raised with IT.'}
+          </p>
         </div>
         {can('ticket.create') && (
           <Button onClick={() => void navigate('/tickets/new')}>
@@ -186,6 +202,14 @@ export function TicketsPage() {
             <option value="priority">Priority</option>
             <option value="resolution_due_at">Due soonest</option>
           </Select>
+          {drilled.length > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs text-primary-soft" data-testid="drill-filter">
+              Filtered from dashboard: {drilled.map((k) => ({ department_id: 'department', group_id: 'team', created_from: 'created after', created_to: 'older than' })[k]).join(', ')}
+              <button aria-label="Remove dashboard filter" onClick={() => { const next = new URLSearchParams(params); DRILL_KEYS.forEach((k) => next.delete(k)); setParams(next, { replace: true }) }}>
+                <X className="size-3" />
+              </button>
+            </span>
+          )}
           {active && (
             <Button variant="ghost" size="sm" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
               <X className="size-4" /> Clear filters
