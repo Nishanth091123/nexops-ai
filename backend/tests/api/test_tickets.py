@@ -50,7 +50,7 @@ def test_full_workflow_employee_to_resolution_updates_dashboard(
     before = admin.get("/dashboard/summary", params={"range": "7d"}).json()
 
     t = _create(emp)
-    assert t["status"] == "new" and t["priority"] == "P3" and t["number"].startswith("NX-")
+    assert t["status"] == "new" and t["priority"] == "P3" and t["number"].startswith("PD-")
     assert t["assignment_group"]["name"] == "Desktop Support"  # category default group
     assert t["sla_state"] == "ok" and t["resolution_due_at"] and t["is_synthetic"] is False
     assert t["category_set_by"] == "human" and t["priority_set_by"] is None
@@ -321,9 +321,12 @@ def test_list_filters_search_sort_and_cursor_pagination(login: Callable[..., Ses
     assert [x["priority"] for x in full] == sorted(x["priority"] for x in full)
 
     t = _create(login(EMPLOYEE), title="Unique zebra printer problem")
-    found = eng.get("/tickets", params={"q": "zebra"}).json()["items"]
+    desk = login(ENGINEER)  # Desktop Support owns Hardware tickets
+    found = desk.get("/tickets", params={"q": "zebra"}).json()["items"]
     assert [x["id"] for x in found] == [t["id"]]
-    assert eng.get("/tickets", params={"q": t["number"]}).json()["items"][0]["id"] == t["id"]
+    assert desk.get("/tickets", params={"q": t["number"]}).json()["items"][0]["id"] == t["id"]
+    # the Network engineer works another queue and cannot see it at all
+    assert eng.get("/tickets", params={"q": "zebra"}).json()["items"] == []
     for sla in ("breached", "at_risk", "ok"):
         items = eng.get("/tickets", params={"sla": sla, "limit": 50}).json()["items"]
         assert all(x["sla_state"] == sla for x in items), sla

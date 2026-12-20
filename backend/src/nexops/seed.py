@@ -62,7 +62,8 @@ BACKLOG_SHARE = 0.45
 PERMISSION_DESCRIPTIONS: dict[Perm, str] = {
     Perm.TICKET_CREATE: "Create tickets",
     Perm.TICKET_READ_OWN: "View own tickets",
-    Perm.TICKET_READ_ALL: "View all tickets in the workspace",
+    Perm.TICKET_READ_ALL: "View IT staff ticket queues (own assignment groups only)",
+    Perm.TICKET_READ_ALL_GROUPS: "View tickets of every department and group",
     Perm.TICKET_UPDATE: "Edit, resolve and close tickets",
     Perm.TICKET_ASSIGN: "Assign tickets to engineers and groups",
     Perm.TICKET_NOTE_INTERNAL: "Write and read internal notes",
@@ -83,12 +84,14 @@ PERMISSION_DESCRIPTIONS: dict[Perm, str] = {
     Perm.SLA_CONFIGURE: "Configure SLA policies",
     Perm.AUDIT_READ: "Read the audit log",
     Perm.SETTINGS_MANAGE: "Manage workspace settings and integrations",
+    Perm.PARTS_APPROVE: "Approve or reject spare part / material requests",
 }
 
 ROLE_NAMES = {
     BuiltInRole.EMPLOYEE: ("Employee", "Submits requests and follows their own tickets."),
     BuiltInRole.IT_ENGINEER: ("IT Engineer", "Diagnoses, resolves and manages tickets."),
-    BuiltInRole.IT_ADMIN: ("IT Administrator", "Manages the whole IT support operation."),
+    BuiltInRole.IT_ADMIN: ("IT Manager", "Runs IT support: full access, approvals, reports."),
+    BuiltInRole.OWNER: ("Owner", "Company owner or higher authority: full access."),
 }
 
 GROUP_DESCRIPTIONS = {
@@ -111,6 +114,8 @@ DEMO_STAFF = [
     ("Daniel Joseph", "it_engineer", "Security Operations", "Security Analyst"),
     ("Anita Das", "it_engineer", "Service Desk", "Service Desk Analyst"),
 ]
+# Extra queues some demo engineers also work (first-line triage happens in Service Desk).
+DEMO_EXTRA_GROUPS = {"Arjun Mehta": ("Service Desk",)}
 DEMO_EMPLOYEES = [
     ("Karthik Subramanian", "Finance"),
     ("Lakshmi Narayanan", "HR"),
@@ -137,12 +142,18 @@ def _email(name: str) -> str:
     return f"{name.lower().replace(' ', '.')}@{DEMO_DOMAIN}"
 
 
+COMPANY_NAME = "Praganya Tech Solutions"
+OLD_DEFAULT_TENANT_NAMES = ("NexOps Workspace", "NexaDesk Workspace")
+
+
 def seed_reference(db: Session, settings: Settings) -> Tenant:
     tenant = db.scalar(select(Tenant).where(Tenant.slug == settings.default_tenant_slug))
     if tenant is None:
-        tenant = Tenant(name="NexOps Workspace", slug=settings.default_tenant_slug, is_active=True)
+        tenant = Tenant(name=COMPANY_NAME, slug=settings.default_tenant_slug, is_active=True)
         db.add(tenant)
         db.flush()
+    elif tenant.name in OLD_DEFAULT_TENANT_NAMES:  # rename the default workspace, keep custom ones
+        tenant.name = COMPANY_NAME
 
     perms: dict[str, Permission] = {p.code: p for p in db.scalars(select(Permission))}
     for code, text in PERMISSION_DESCRIPTIONS.items():
@@ -255,9 +266,9 @@ def seed_demo_users(db: Session, tenant: Tenant, password: str) -> int:
         )
         db.add(user)
         db.flush()
-        if group:
+        for g in (group, *DEMO_EXTRA_GROUPS.get(name, ())) if group else ():
             db.execute(
-                insert(assignment_group_members).values(group_id=groups[group].id, user_id=user.id)
+                insert(assignment_group_members).values(group_id=groups[g].id, user_id=user.id)
             )
         if role_key == "it_admin":  # the demo admin can also work tickets in every queue
             db.execute(
@@ -501,7 +512,7 @@ def run(
 
 def main() -> None:  # pragma: no cover - CLI wrapper
     parser = argparse.ArgumentParser(
-        description="Seed NexOps AI reference data and optional SYNTHETIC demo data"
+        description="Seed PraganyaDesk AI reference data and optional SYNTHETIC demo data"
     )
     parser.add_argument(
         "--demo", action="store_true", help="also create demo users and synthetic tickets"

@@ -10,6 +10,8 @@ set REDIS_URL=redis://127.0.0.1:6379/0
 set JOBS_EAGER=true
 set MLFLOW_TRACKING_URI=off
 uv run alembic upgrade head || goto :error
+rem Sync roles, permissions and reference data (safe to repeat; never touches your tickets).
+uv run python -m nexops.seed || goto :error
 uv run uvicorn nexops.main:app --reload --reload-dir src --host 127.0.0.1 --port 8000
 goto :eof
 :error

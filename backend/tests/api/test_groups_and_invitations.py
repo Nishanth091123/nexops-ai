@@ -166,7 +166,8 @@ def test_agent_queues_and_my_groups_filter(login: Callable[..., Session]) -> Non
     after = eng.get("/tickets/queues").json()
     assert after["my_groups"] == before["my_groups"] + 1
     assert after["open"] == before["open"] + 1
-    assert after["unassigned"] == before["unassigned"] + 1
+    # auto-assign gave the new ticket an engineer, so it is not in the unassigned queue
+    assert t["assignee"] is not None
     mine = eng.get("/tickets", params={"my_groups": "true", "limit": 100}).json()["items"]
     assert t["id"] in {x["id"] for x in mine}
     assert all(x["assignment_group"] for x in mine)

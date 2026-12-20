@@ -97,6 +97,8 @@ class Settings(BaseSettings):
 
     # Background jobs (Celery on Redis). Eager runs jobs inline: tests and single-process demos.
     jobs_eager: bool = False
+    # New tickets go to the least-loaded engineer of the category's assignment group.
+    auto_assign: bool = True
 
     # Email (empty = reset/invitation links go to the labelled dev mailbox)
     smtp_host: str | None = None

@@ -97,7 +97,7 @@ describe('sign in', () => {
 describe('components', () => {
   const ticket: TicketSummary = {
     id: 't1',
-    number: 'NX-000042',
+    number: 'PD-000042',
     title: 'VPN drops every hour',
     status: 'in_progress',
     priority: 'P2',
@@ -116,7 +116,7 @@ describe('components', () => {
 
   it('renders ticket rows with SLA state and a synthetic label', () => {
     renderRoutes([{ path: '/', element: <TicketTable tickets={[ticket]} /> }], '/')
-    expect(screen.getByText('NX-000042')).toBeInTheDocument()
+    expect(screen.getByText('PD-000042')).toBeInTheDocument()
     expect(screen.getByText('VPN drops every hour')).toBeInTheDocument()
     expect(screen.getByText(/at risk/i)).toBeInTheDocument()
     expect(screen.getByText(/synthetic/i)).toBeInTheDocument()

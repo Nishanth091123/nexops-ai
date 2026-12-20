@@ -334,3 +334,118 @@ def activity(db: Session, tenant_id: uuid.UUID, limit: int) -> list[dict[str, An
         )
     items.sort(key=lambda i: i["created_at"], reverse=True)
     return items[:limit]
+
+
+STALE_DAYS = 7
+
+
+def breakdown(db: Session, tenant_id: uuid.UUID, range_key: str) -> dict[str, list[dict[str, Any]]]:
+    """Open / at-risk / breached / resolved counts per department and per assignment group.
+
+    ``open``, ``at_risk`` and ``breached`` are current (open tickets now); ``resolved`` counts
+    tickets resolved inside the selected range. Rows with no tickets are still listed so the
+    management view shows every department and group.
+    """
+    from nexops.modules.identity.infrastructure.models import Department
+    from nexops.modules.tickets.application.service import sla_filter
+
+    w = Window.for_range(range_key)
+    open_ = Ticket.status.in_(_OPEN)
+    stats = (
+        func.count().filter(open_),
+        func.count().filter(sla_filter("at_risk", w.end)),
+        func.count().filter(and_(open_, sla_filter("breached", w.end))),
+        func.count().filter(and_(Ticket.resolved_at >= w.start, Ticket.resolved_at <= w.end)),
+        func.count().filter(and_(open_, Ticket.priority == "P1")),
+    )
+    keys = ("open", "at_risk", "breached", "resolved", "p1_open")
+
+    def collect(column: Any) -> dict[Any, dict[str, int]]:
+        rows = db.execute(
+            select(column, *stats)
+            .where(Ticket.tenant_id == tenant_id, column.is_not(None))
+            .group_by(column)
+        ).all()
+        return {r[0]: dict(zip(keys, (int(v or 0) for v in r[1:]), strict=True)) for r in rows}
+
+    empty = dict.fromkeys(keys, 0)
+    by_dept = collect(Ticket.department_id)
+    by_group = collect(Ticket.assignment_group_id)
+    departments = db.execute(
+        select(Department.id, Department.name)
+        .where(Department.tenant_id == tenant_id)
+        .order_by(Department.name)
+    ).all()
+    groups = db.execute(
+        select(AssignmentGroup.id, AssignmentGroup.name)
+        .where(AssignmentGroup.tenant_id == tenant_id)
+        .order_by(AssignmentGroup.name)
+    ).all()
+    return {
+        "departments": [{"id": i, "name": n, **by_dept.get(i, empty)} for i, n in departments],
+        "groups": [{"id": i, "name": n, **by_group.get(i, empty)} for i, n in groups],
+    }
+
+
+def critical(db: Session, tenant_id: uuid.UUID, limit: int = 20) -> dict[str, Any]:
+    """Open tickets that need management attention: P1, SLA breached, or open > 7 days."""
+    from nexops.modules.tickets.application.service import sla_filter
+
+    now = datetime.now(UTC)
+    stale_before = now - timedelta(days=STALE_DAYS)
+    open_ = and_(Ticket.tenant_id == tenant_id, Ticket.status.in_(_OPEN))
+    p1 = Ticket.priority == "P1"
+    breached = sla_filter("breached", now)
+    stale = Ticket.created_at < stale_before
+    counts = db.execute(
+        select(
+            func.count().filter(p1),
+            func.count().filter(breached),
+            func.count().filter(stale),
+            func.count().filter(or_(p1, breached, stale)),
+        ).where(open_)
+    ).one()
+    assignee = aliased(User)
+    rows = db.execute(
+        select(Ticket, AssignmentGroup.name, assignee.full_name)
+        .outerjoin(AssignmentGroup, AssignmentGroup.id == Ticket.assignment_group_id)
+        .outerjoin(assignee, assignee.id == Ticket.assignee_id)
+        .where(open_, or_(p1, breached, stale))
+        .order_by(Ticket.priority, Ticket.resolution_due_at.asc().nulls_last(), Ticket.created_at)
+        .limit(limit)
+    ).all()
+    items = []
+    for t, group, assignee_name in rows:
+        reasons = []
+        if t.priority == "P1":
+            reasons.append("p1")
+        if (
+            t.sla_paused_since is None
+            and t.resolution_due_at is not None
+            and t.resolution_due_at < now
+        ):
+            reasons.append("breached")
+        if t.created_at < stale_before:
+            reasons.append("stale")
+        items.append(
+            {
+                "id": t.id,
+                "number": format_number(t.number),
+                "title": t.title,
+                "priority": t.priority,
+                "status": t.status,
+                "reasons": reasons,
+                "assignment_group": group,
+                "assignee": assignee_name,
+                "created_at": t.created_at,
+                "resolution_due_at": t.resolution_due_at,
+            }
+        )
+    return {
+        "p1_open": int(counts[0] or 0),
+        "breached": int(counts[1] or 0),
+        "stale": int(counts[2] or 0),
+        "total": int(counts[3] or 0),
+        "stale_days": STALE_DAYS,
+        "items": items,
+    }

@@ -106,6 +106,55 @@ def get_workload(p: Viewer, db: DbSession) -> list[WorkloadRow]:
     return [WorkloadRow.model_validate(r) for r in dashboard.workload(db, p.tenant_id)]
 
 
+class BreakdownRow(BaseModel):
+    id: uuid.UUID
+    name: str
+    open: int
+    at_risk: int
+    breached: int
+    resolved: int
+    p1_open: int
+
+
+class DashboardBreakdown(BaseModel):
+    departments: list[BreakdownRow]
+    groups: list[BreakdownRow]
+
+
+class CriticalTicket(BaseModel):
+    id: uuid.UUID
+    number: str
+    title: str
+    priority: str
+    status: str
+    reasons: list[Literal["p1", "breached", "stale"]]
+    assignment_group: str | None
+    assignee: str | None
+    created_at: datetime
+    resolution_due_at: datetime | None
+
+
+class CriticalIssues(BaseModel):
+    p1_open: int
+    breached: int
+    stale: int
+    total: int
+    stale_days: int
+    items: list[CriticalTicket]
+
+
+@router.get("/dashboard/breakdown", operation_id="getDashboardBreakdown")
+def get_breakdown(p: Viewer, db: DbSession, range: RangeKey = "30d") -> DashboardBreakdown:
+    return DashboardBreakdown.model_validate(dashboard.breakdown(db, p.tenant_id, range))
+
+
+@router.get("/dashboard/critical", operation_id="getDashboardCritical")
+def get_critical(
+    p: Viewer, db: DbSession, limit: Annotated[int, Query(ge=1, le=50)] = 20
+) -> CriticalIssues:
+    return CriticalIssues.model_validate(dashboard.critical(db, p.tenant_id, limit))
+
+
 @router.get("/dashboard/activity", operation_id="getDashboardActivity")
 def get_activity(
     p: Viewer, db: DbSession, limit: Annotated[int, Query(ge=1, le=100)] = 25

@@ -16,6 +16,7 @@ from nexops.api.deps import AppSettings, CurrentPrincipal, DbSession, Principal,
 from nexops.core import rate_limit
 from nexops.modules.tickets.api.schemas import RelatedTicket
 from nexops.modules.tickets.application import serializers
+from nexops.modules.tickets.application import service as tickets
 from nexops.modules.tickets.domain.constants import Priority, Severity
 from nexops.services.ticket_intelligence import service as ai
 
@@ -144,7 +145,11 @@ def preview(
     )
     result = ai.classify(db, p.tenant_id, p.id, body.title, body.description)
     # Employees only see their own tickets, so similar tickets are shown to IT staff only.
-    duplicates = result.duplicates if p.can("ticket.read.all") else []
+    duplicates = (
+        [d for d in result.duplicates if tickets.can_see(db, p, d[0])]
+        if p.can("ticket.read.all")
+        else []
+    )
     sums = serializers.summaries(db, [t for t, _ in duplicates])
     return ClassificationSuggestion(
         fields=ClassificationFields.model_validate(result.fields),

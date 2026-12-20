@@ -115,7 +115,7 @@ class Ticket(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
         Index("ix_tickets_tenant_assignee_status", "tenant_id", "assignee_id", "status"),
     )
 
-    # Human-friendly number, unique per tenant (shown as NX-000123).
+    # Human-friendly number, unique per tenant (shown as PD-000123).
     number: Mapped[int] = mapped_column(BigInteger, Identity(start=1000), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
@@ -163,6 +163,8 @@ class Ticket(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
 
     resolution_notes: Mapped[str | None] = mapped_column(Text)
     escalation_level: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    # Expected fix date the engineer gives the requester (shown in the employee portal).
+    eta_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Marks rows created by the synthetic data generator, so demo data is always identifiable.
     is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
@@ -250,3 +252,62 @@ class SatisfactionRating(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base)
     )
     score: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     comment: Mapped[str | None] = mapped_column(Text)
+
+
+PART_REQUEST_STATUSES = ("requested", "approved", "rejected", "ordered", "received", "cancelled")
+OPEN_PART_STATUSES = ("requested", "approved", "ordered")
+
+
+class PartRequest(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+    """A spare part or material an engineer needs to fix a ticket; approved by a manager."""
+
+    __tablename__ = "part_requests"
+    __table_args__ = (
+        CheckConstraint(check_in("status", PART_REQUEST_STATUSES), name="status"),
+        CheckConstraint("quantity > 0 AND quantity <= 1000", name="quantity"),
+        CheckConstraint("estimated_cost IS NULL OR estimated_cost >= 0", name="cost"),
+        # Nobody approves their own request (also checked in code with a clear message).
+        CheckConstraint(
+            "decided_by_id IS NULL OR decided_by_id <> requested_by_id", name="no_self_approval"
+        ),
+        Index("ix_part_requests_tenant_status", "tenant_id", "status"),
+    )
+
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    requested_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    item: Mapped[str] = mapped_column(String(200), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    estimated_cost: Mapped[int | None] = mapped_column(Integer)  # whole currency units
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="requested")
+    decided_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str | None] = mapped_column(Text)
+
+
+class ResolutionReport(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+    """What was wrong and how it was fixed, written for management (one per ticket)."""
+
+    __tablename__ = "resolution_reports"
+    __table_args__ = (
+        UniqueConstraint("ticket_id"),
+        CheckConstraint("time_spent_minutes IS NULL OR time_spent_minutes >= 0", name="time_spent"),
+    )
+
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False
+    )
+    author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    root_cause: Mapped[str | None] = mapped_column(Text)
+    fix: Mapped[str] = mapped_column(Text, nullable=False)
+    parts_used: Mapped[str | None] = mapped_column(Text)
+    time_spent_minutes: Mapped[int | None] = mapped_column(Integer)
+    # True while the text is an unreviewed AI draft; saving by a person sets it to False.
+    ai_drafted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

@@ -97,7 +97,7 @@ def test_hostile_classification_is_validated_and_never_applied(
         json={"title": "Printer jam", "description": "The printer on floor 2 is jammed again."},
     ).json()
     fresh = eng.get(f"/tickets/{t['id']}").json()
-    assert fresh["priority"] == t["priority"] and fresh["assignee"] is None
+    assert fresh["priority"] == t["priority"] and fresh["assignee"] == t["assignee"]
     suggestions = eng.get(f"/tickets/{t['id']}/suggestions").json()
     assert all(s["status"] == "pending" for s in suggestions)
     me = emp.get("/auth/me").json()

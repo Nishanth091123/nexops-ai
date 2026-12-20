@@ -143,7 +143,7 @@ export function AppShell() {
               aria-label="Search tickets"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search tickets by title, text or number (NX-…)"
+              placeholder="Search tickets by title, text or number (PD-…)"
               className="h-10 w-full rounded-full border border-border bg-surface/80 pr-4 pl-9 text-sm placeholder:text-text-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
             />
           </form>

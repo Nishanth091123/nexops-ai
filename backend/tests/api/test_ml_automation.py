@@ -67,7 +67,8 @@ def test_without_models_nothing_is_pretended(login: Callable[..., Session]) -> N
     eng = login(ENGINEER)
     status = eng.get("/ai/status").json()
     assert status["ml_classifier"] is False and status["sla_model"] is False
-    risk = eng.get("/predictions/sla-risk").json()
+    risk = login(ADMIN).get("/predictions/sla-risk").json()
+    assert_error(eng.get("/predictions/sla-risk"), 403)  # management only
     assert risk == {"model_state": "not_trained", "model": None, "threshold": None, "items": []}
     assert_error(
         eng.post("/ai/tickets/classify", json={"title": "VPN down", "description": "VPN fails"}),
@@ -91,7 +92,7 @@ def test_trained_models_power_triage_and_sla_risk(
     status = eng.get("/ai/status").json()
     assert status["ml_classifier"] and status["sla_model"] and not status["llm_configured"]
 
-    models = eng.get("/predictions/models").json()
+    models = admin.get("/predictions/models").json()
     prod = {m["name"]: m for m in models if m["stage"] == "production"}
     assert set(prod) == {"ticket_classifier", "sla_breach"}
     assert "artifact_uri" not in prod["sla_breach"] and prod["sla_breach"]["baseline_metrics"]
@@ -118,7 +119,7 @@ def test_trained_models_power_triage_and_sla_risk(
     assert_error(eng.post("/predictions/sla-risk/rescore"), 403)
     rescored = admin.post("/predictions/sla-risk/rescore").json()
     assert rescored["model_state"] == "ready" and rescored["scored"] > 0
-    risk = eng.get("/predictions/sla-risk", params={"limit": 50}).json()
+    risk = admin.get("/predictions/sla-risk", params={"limit": 50}).json()
     assert risk["model_state"] == "ready" and risk["model"]["name"] == "sla_breach"
     scores = [i["score"] for i in risk["items"]]
     assert scores == sorted(scores, reverse=True) and all(0 <= s <= 1 for s in scores)
@@ -129,7 +130,7 @@ def test_trained_models_power_triage_and_sla_risk(
 
     # Staff see the score on the ticket; the requester (an employee) does not.
     ticket_id = top["ticket"]["id"]
-    detail = eng.get(f"/tickets/{ticket_id}").json()
+    detail = admin.get(f"/tickets/{ticket_id}").json()
     assert detail["sla_risk_score"] == top["score"]
     assert detail["sla_risk"]["model_version"].startswith("sla_breach v")
     listed = eng.get("/tickets", params={"limit": 100}).json()["items"]

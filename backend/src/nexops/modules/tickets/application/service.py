@@ -11,12 +11,12 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, BinaryIO
 
-from sqlalchemy import ColumnElement, Select, and_, func, literal, or_, select
+from sqlalchemy import ColumnElement, Select, and_, false, func, literal, or_, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from nexops.ai_platform.models import AiSuggestion
-from nexops.core.config import Settings
+from nexops.core.config import Settings, get_settings
 from nexops.core.errors import AppError, Conflict, Forbidden, NotFound, ValidationFailed
 from nexops.core.pagination import decode_cursor, encode_cursor
 from nexops.core.storage import LocalStorage
@@ -52,6 +52,7 @@ from nexops.modules.tickets.infrastructure.models import (
 
 READ_ALL = "ticket.read.all"
 READ_OWN = "ticket.read.own"
+READ_ALL_GROUPS = "ticket.read.all_groups"
 UPDATE = "ticket.update"
 INTERNAL = "ticket.note.internal"
 _OPEN = tuple(s.value for s in OPEN_STATUSES)
@@ -161,11 +162,53 @@ def _is_staff(p: Principal) -> bool:
     return p.can(UPDATE)
 
 
+def scope_filter(p: Principal) -> ColumnElement[bool]:
+    """Which tickets a person may see.
+
+    Managers and owners (``ticket.read.all_groups``) see every ticket. IT engineers
+    (``ticket.read.all`` only) see the tickets of their own assignment groups, tickets assigned
+    to them and their own requests, nothing from other departments. Everyone else sees only the
+    tickets they raised.
+    """
+    if p.can(READ_ALL) and p.can(READ_ALL_GROUPS):
+        return true()
+    if p.can(READ_ALL):
+        return or_(
+            Ticket.assignment_group_id.in_(_my_group_ids(p)),
+            Ticket.assignee_id == p.id,
+            Ticket.requester_id == p.id,
+        )
+    if p.can(READ_OWN):
+        return Ticket.requester_id == p.id
+    return false()
+
+
+def sees_all_groups(p: Principal) -> bool:
+    return p.can(READ_ALL) and p.can(READ_ALL_GROUPS)
+
+
+def can_see(db: Session, p: Principal, t: Ticket) -> bool:
+    try:
+        visible_ticket(db, p, t.id)
+    except NotFound:
+        return False
+    return True
+
+
 def visible_ticket(db: Session, p: Principal, ticket_id: uuid.UUID) -> Ticket:
     t = db.get(Ticket, ticket_id)
     if t is None or t.tenant_id != p.tenant_id:
         raise NotFound("Ticket not found.")
-    if p.can(READ_ALL) or (p.can(READ_OWN) and t.requester_id == p.id):
+    if sees_all_groups(p) or (p.can(READ_OWN) and t.requester_id == p.id):
+        return t
+    if p.can(READ_ALL) and (
+        t.assignee_id == p.id
+        or t.requester_id == p.id
+        or (
+            t.assignment_group_id is not None
+            and p.id in _group_member_ids(db, t.assignment_group_id)
+        )
+    ):
         return t
     raise NotFound("Ticket not found.")  # 404, not 403: do not reveal that it exists
 
@@ -272,6 +315,30 @@ def _audit(
 
 
 # ----------------------------------------------------------------------------- create / read
+def _auto_assignee(db: Session, t: Ticket) -> uuid.UUID | None:
+    """Route category -> group -> the group's engineer with the fewest open tickets.
+
+    Managers (who see every group) are left out: they are members of groups to help, not to
+    receive the queue. Ties go to the same person every time (stable order by id).
+    """
+    if t.assignment_group_id is None:
+        return None
+    engineers = set(_users_with_permission(db, t.tenant_id, UPDATE)) - set(
+        _users_with_permission(db, t.tenant_id, READ_ALL_GROUPS)
+    )
+    candidates = [u for u in _group_member_ids(db, t.assignment_group_id) if u in engineers]
+    if not candidates:
+        return None
+    load = dict(
+        db.execute(
+            select(Ticket.assignee_id, func.count())
+            .where(Ticket.assignee_id.in_(candidates), Ticket.status.in_(_OPEN))
+            .group_by(Ticket.assignee_id)
+        ).all()
+    )
+    return min(candidates, key=lambda u: (load.get(u, 0), str(u)))
+
+
 def create_ticket(db: Session, p: Principal, body: TicketCreate) -> Ticket:
     if body.priority == Priority.P1 and not _is_staff(p):
         raise ValidationFailed(
@@ -306,7 +373,8 @@ def create_ticket(db: Session, p: Principal, body: TicketCreate) -> Ticket:
         department_id=p.user.department_id,
         category_id=category.id if category else None,
         subcategory_id=sub.id if sub else None,
-        assignment_group_id=category.default_group_id if category else None,
+        assignment_group_id=(category.default_group_id if category else None)
+        or _triage_group_id(db, p.tenant_id),
         category_set_by="human" if category else None,
         priority_set_by="human" if body.priority else None,
         created_at=now,
@@ -318,6 +386,20 @@ def create_ticket(db: Session, p: Principal, body: TicketCreate) -> Ticket:
     db.add(t)
     db.flush()
     _history(db, t, p.id, "created", None, None, format_number(t.number))
+    auto = _auto_assignee(db, t) if get_settings().auto_assign else None
+    if auto is not None:
+        t.assignee_id = auto
+        _history(db, t, None, "assigned", "assignee", None, auto, actor_type="system")
+        notify(
+            db,
+            tenant_id=t.tenant_id,
+            user_ids=[auto],
+            kind="ticket_assigned",
+            title=f"{format_number(t.number)} assigned to you",
+            body=t.title,
+            link=_link(t),
+            exclude=p.id,
+        )
     _audit(db, p, t, "ticket.created", after=_snapshot(t))
     notify(
         db,
@@ -332,6 +414,18 @@ def create_ticket(db: Session, p: Principal, body: TicketCreate) -> Ticket:
     ticket_changed(db, t.tenant_id, t.id, "created")
     db.commit()
     return t
+
+
+TRIAGE_GROUP = "Service Desk"
+
+
+def _triage_group_id(db: Session, tenant_id: uuid.UUID) -> uuid.UUID | None:
+    """Uncategorised tickets go to the first-line Service Desk group, so some team owns them."""
+    return db.scalar(
+        select(AssignmentGroup.id).where(
+            AssignmentGroup.tenant_id == tenant_id, AssignmentGroup.name == TRIAGE_GROUP
+        )
+    )
 
 
 def _sort_spec(sort: str) -> list[tuple[Any, bool]]:
@@ -407,7 +501,7 @@ def queue_counts(db: Session, p: Principal) -> dict[str, int]:
     if not p.can(READ_ALL):
         raise Forbidden("You do not have permission to view ticket queues.")
     now = _now()
-    open_ = and_(Ticket.tenant_id == p.tenant_id, Ticket.status.in_(_OPEN))
+    open_ = and_(Ticket.tenant_id == p.tenant_id, Ticket.status.in_(_OPEN), scope_filter(p))
     row = db.execute(
         select(
             func.count().filter(Ticket.assignee_id == p.id),
@@ -437,12 +531,13 @@ def list_tickets(
     cursor: str | None,
     limit: int,
     my_groups: bool = False,
+    department_id: uuid.UUID | None = None,
+    created_from: datetime | None = None,
+    created_to: datetime | None = None,
 ) -> tuple[list[Ticket], str | None]:
-    stmt = select(Ticket).where(Ticket.tenant_id == p.tenant_id)
-    if not p.can(READ_ALL):
-        if not p.can(READ_OWN):
-            raise Forbidden("You do not have permission to view tickets.")
-        stmt = stmt.where(Ticket.requester_id == p.id)
+    if not p.can(READ_ALL, READ_OWN):
+        raise Forbidden("You do not have permission to view tickets.")
+    stmt = select(Ticket).where(Ticket.tenant_id == p.tenant_id, scope_filter(p))
     if q:
         number = parse_number(q)
         like = f"%{q.strip()}%"
@@ -473,6 +568,12 @@ def list_tickets(
         stmt = stmt.where(Ticket.assignment_group_id == group_id)
     if my_groups:
         stmt = stmt.where(Ticket.assignment_group_id.in_(_my_group_ids(p)))
+    if department_id:
+        stmt = stmt.where(Ticket.department_id == department_id)
+    if created_from:
+        stmt = stmt.where(Ticket.created_at >= created_from)
+    if created_to:
+        stmt = stmt.where(Ticket.created_at < created_to)
     if sla:
         stmt = stmt.where(sla_filter(sla, _now()))
     spec = _sort_spec(sort)
@@ -943,7 +1044,7 @@ def links(db: Session, p: Principal, ticket_id: uuid.UUID) -> list[tuple[TicketL
         .where(TicketLink.target_ticket_id == t.id)
     )
     out.extend((link, other, "incoming") for link, other in rows)
-    return out
+    return [row for row in out if can_see(db, p, row[1])]
 
 
 def link_tickets(

@@ -134,7 +134,7 @@ export function TicketsPage() {
         <form onSubmit={submitSearch} role="search" className="flex gap-2">
           <div className="relative flex-1">
             <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-text-subtle" />
-            <Input aria-label="Filter this list by text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, description or NX-number" className="pl-9" />
+            <Input aria-label="Filter this list by text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, description or PD-number" className="pl-9" />
           </div>
           <Button type="submit" variant="secondary">
             Search

@@ -170,12 +170,10 @@ def request(
     clean = parsed.model_dump(mode="json")
 
     if ticket_id is not None:
+        from nexops.modules.tickets.application.service import can_see
+
         t = db.get(Ticket, ticket_id)
-        if (
-            t is None
-            or t.tenant_id != p.tenant_id
-            or not (p.can("ticket.read.all") or t.requester_id == p.id)
-        ):
+        if t is None or t.tenant_id != p.tenant_id or not can_see(db, p, t):
             raise ValidationFailed(
                 "Ticket not found.", details=[{"field": "ticket_id", "issue": "not found"}]
             )

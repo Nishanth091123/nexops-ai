@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Header, Query, Response, UploadFile, status
@@ -40,6 +41,7 @@ from nexops.modules.tickets.application import service as tickets
 from nexops.modules.tickets.domain.constants import Priority, TicketStatus
 from nexops.modules.tickets.infrastructure.models import (
     AssignmentGroup,
+    Ticket,
     TicketCategory,
     assignment_group_members,
 )
@@ -74,6 +76,9 @@ def list_tickets(
     sla: Literal["breached", "at_risk", "ok"] | None = None,
     sort: Literal["created_at", "-created_at", "priority", "resolution_due_at"] = "-created_at",
     my_groups: bool = False,
+    department_id: uuid.UUID | None = None,
+    created_from: datetime | None = None,
+    created_to: datetime | None = None,
 ) -> TicketPage:
     rows, next_cursor = tickets.list_tickets(
         db,
@@ -89,6 +94,9 @@ def list_tickets(
         cursor=cursor,
         limit=limit,
         my_groups=my_groups,
+        department_id=department_id,
+        created_from=created_from,
+        created_to=created_to,
     )
     return TicketPage(
         items=serializers.summaries(db, rows, include_predictions=p.can("ticket.read.all")),
@@ -194,6 +202,15 @@ def add_comment(ticket_id: uuid.UUID, body: CommentCreate, p: Reader, db: DbSess
         body=c.body,
         is_internal=c.is_internal,
         is_ai_generated=c.is_ai_generated,
+        author_role=(
+            "requester"
+            if (t := db.get(Ticket, ticket_id)) is not None and t.requester_id == p.id
+            else "manager"
+            if p.can("ticket.read.all_groups")
+            else "engineer"
+            if p.can("ticket.update")
+            else "requester"
+        ),
         created_at=c.created_at,
     )
 

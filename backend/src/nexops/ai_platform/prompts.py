@@ -132,6 +132,29 @@ SUMMARY = Prompt(
     params={"temperature": 0.1, "max_output_tokens": 2048},
 )
 
+REPORT_DRAFT = Prompt(
+    name="resolution_report_draft",
+    version=1,
+    system=(
+        "Draft a short management report for a resolved IT ticket from the ticket, its public "
+        "conversation, internal notes and the part requests. Use ONLY facts in the data. If the "
+        "root cause is not stated, write 'Not recorded'. Never invent times, costs or parts. "
+        + DATA_RULE
+    ),
+    template="<ticket>\n{ticket}\n</ticket>",
+    output_schema={
+        "type": "object",
+        "properties": {
+            "summary": {"type": "string"},
+            "root_cause": {"type": "string"},
+            "fix": {"type": "string"},
+            "parts_used": {"type": "string"},
+        },
+        "required": ["summary", "root_cause", "fix", "parts_used"],
+    },
+    params={"temperature": 0.1, "max_output_tokens": 2048},
+)
+
 PROPOSE_ACTION = Prompt(
     name="copilot_action_proposal",
     version=1,
@@ -166,7 +189,7 @@ PROPOSE_ACTION = Prompt(
     params={"temperature": 0.0, "max_output_tokens": 512},
 )
 
-ALL_PROMPTS = (CLASSIFY, ANSWER, SOLUTION, SUMMARY, PROPOSE_ACTION)
+ALL_PROMPTS = (CLASSIFY, ANSWER, SOLUTION, SUMMARY, PROPOSE_ACTION, REPORT_DRAFT)
 
 
 def prompt_version_id(db: Session, prompt: Prompt) -> uuid.UUID:

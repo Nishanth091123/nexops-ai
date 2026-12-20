@@ -54,10 +54,16 @@ def sla_state(ticket: SlaTicket, now: datetime) -> SlaState:
     return "ok"
 
 
+NUMBER_PREFIX = "PD-"
+LEGACY_PREFIXES = ("NX-",)  # numbers shown before the PraganyaDesk rename still work
+
+
 def format_number(number: int) -> str:
-    return f"NX-{number:06d}"
+    return f"{NUMBER_PREFIX}{number:06d}"
 
 
 def parse_number(text: str) -> int | None:
-    cleaned = text.strip().upper().removeprefix("NX-").removeprefix("#")
+    cleaned = text.strip().upper().removeprefix("#")
+    for prefix in (NUMBER_PREFIX, *LEGACY_PREFIXES):
+        cleaned = cleaned.removeprefix(prefix)
     return int(cleaned) if cleaned.isdigit() and len(cleaned) <= 12 else None

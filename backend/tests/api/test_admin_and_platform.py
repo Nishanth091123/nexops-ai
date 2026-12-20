@@ -68,9 +68,11 @@ def test_employee_is_denied_admin_and_staff_endpoints(login: Callable[..., Sessi
     assert emp.get("/departments").status_code == 200
 
 
-def test_engineer_has_dashboard_but_not_admin(login: Callable[..., Session]) -> None:
+def test_engineer_has_queues_but_no_dashboard_or_admin(login: Callable[..., Session]) -> None:
     eng = login(ENGINEER)
-    assert eng.get("/dashboard/summary").status_code == 200
+    assert eng.get("/tickets/queues").status_code == 200
+    assert_error(eng.get("/dashboard/summary"), 403)  # management portal only
+    assert_error(eng.get("/part-requests"), 403)  # approvals belong to IT Manager / Owner
     assert_error(eng.get("/users"), 403)
     assert_error(eng.put("/admin/sla-policies", json=[]), 403)
 
@@ -158,7 +160,7 @@ def test_roles_and_users_admin(login: Callable[..., Session]) -> None:
     roles = admin.get("/roles").json()
     employee_role = next(r for r in roles if r["key"] == "employee")
     assert employee_role["is_system"] and "ticket.create" in employee_role["permissions"]
-    assert len(admin.get("/permissions").json()) == 23
+    assert len(admin.get("/permissions").json()) == 25
     fields = {k: employee_role[k] for k in ("key", "name", "description", "permissions")}
     rename = {**fields, "name": "Staff"}
     assert_error(admin.put(f"/roles/{employee_role['id']}", json=rename), 403, "system_role")

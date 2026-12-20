@@ -694,7 +694,7 @@ function LinkDialog({ open, ticket, onClose, onLinked }: { open: boolean; ticket
         </>
       }
     >
-      <Field label="Ticket number" hint="For example NX-001042">
+      <Field label="Ticket number" hint="For example PD-001042">
         {(p) => <Input {...p} value={number} onChange={(e) => setNumber(e.target.value)} />}
       </Field>
       <Field label="Relationship">

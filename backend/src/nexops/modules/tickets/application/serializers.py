@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -170,6 +171,20 @@ def detail(db: Session, t: Ticket, *, include_internal: bool) -> TicketDetail:
     dept = db.get(Department, t.department_id) if t.department_id else None
     base = summary(t, lk)
     risk = lk.sla_risk.get(t.id)
+    from nexops.modules.tickets.application.service import users_with_permission
+    from nexops.modules.tickets.application.work import waiting_for_parts
+
+    managers = set(users_with_permission(db, t.tenant_id, "ticket.read.all_groups"))
+
+    def role(author: uuid.UUID | None) -> Literal["requester", "engineer", "manager"] | None:
+        if author is None:
+            return None
+        if author == t.requester_id:
+            return "requester"
+        return "manager" if author in managers else "engineer"
+
+    requester = db.get(User, t.requester_id)
+    assignee = db.get(User, t.assignee_id) if t.assignee_id else None
     return TicketDetail(
         **base.model_dump(),
         sla_risk=sla_risk_out(db, risk) if risk else None,
@@ -187,6 +202,10 @@ def detail(db: Session, t: Ticket, *, include_internal: bool) -> TicketDetail:
         escalation_level=t.escalation_level,
         rating=rating,
         department=CategoryRef(id=dept.id, name=dept.name) if dept else None,
+        eta_at=t.eta_at,
+        waiting_for_parts=waiting_for_parts(db, t.id),
+        requester_email=requester.email if requester else None,
+        assignee_email=assignee.email if assignee else None,
         comments=[
             CommentOut(
                 id=c.id,
@@ -195,6 +214,7 @@ def detail(db: Session, t: Ticket, *, include_internal: bool) -> TicketDetail:
                 is_internal=c.is_internal,
                 is_ai_generated=c.is_ai_generated,
                 created_at=c.created_at,
+                author_role=role(c.author_id),
             )
             for c in comments
         ],

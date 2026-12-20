@@ -28,6 +28,7 @@ from nexops.modules.notifications.api import routes as notification_routes
 from nexops.modules.predictions.api import routes as prediction_routes
 from nexops.modules.tickets.api import intelligence_routes
 from nexops.modules.tickets.api import routes as ticket_routes
+from nexops.modules.tickets.api import work_routes as ticket_work_routes
 
 API_PREFIX = "/api/v1"
 REQUEST_ID_HEADER = "X-Request-ID"
@@ -48,6 +49,7 @@ ROUTERS = (
     auth_routes.router,
     identity_admin_routes.router,
     ticket_routes.router,
+    ticket_work_routes.router,
     analytics_routes.router,
     admin_routes.router,
     audit_routes.router,

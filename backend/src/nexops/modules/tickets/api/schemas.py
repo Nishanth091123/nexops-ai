@@ -71,6 +71,8 @@ class CommentOut(BaseModel):
     is_internal: bool
     is_ai_generated: bool
     created_at: datetime
+    # Who wrote it, for the conversation view: the requester, an IT engineer or a manager.
+    author_role: Literal["requester", "engineer", "manager"] | None = None
 
 
 class AttachmentOut(BaseModel):
@@ -112,6 +114,11 @@ class TicketDetail(TicketSummary):
     rating: int | None
     department: CategoryRef | None = None
     sla_risk: SlaRiskOut | None = None
+    eta_at: datetime | None = None
+    waiting_for_parts: bool = False
+    # For the Email button (opens the user's own mail app; nothing is sent by the server).
+    requester_email: str | None = None
+    assignee_email: str | None = None
     comments: list[CommentOut]
     attachments: list[AttachmentOut]
 

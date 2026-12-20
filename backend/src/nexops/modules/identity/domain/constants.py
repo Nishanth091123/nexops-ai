@@ -12,14 +12,16 @@ from enum import StrEnum
 class BuiltInRole(StrEnum):
     EMPLOYEE = "employee"
     IT_ENGINEER = "it_engineer"
-    IT_ADMIN = "it_admin"
+    IT_ADMIN = "it_admin"  # shown as "IT Manager": full access
+    OWNER = "owner"  # company owner / higher authority: full access
 
 
 class Permission(StrEnum):
     # Tickets
     TICKET_CREATE = "ticket.create"
     TICKET_READ_OWN = "ticket.read.own"
-    TICKET_READ_ALL = "ticket.read.all"
+    TICKET_READ_ALL = "ticket.read.all"  # staff view; limited to own groups without the next one
+    TICKET_READ_ALL_GROUPS = "ticket.read.all_groups"
     TICKET_UPDATE = "ticket.update"
     TICKET_ASSIGN = "ticket.assign"
     TICKET_NOTE_INTERNAL = "ticket.note.internal"
@@ -45,6 +47,8 @@ class Permission(StrEnum):
     SLA_CONFIGURE = "sla.configure"
     AUDIT_READ = "audit.read"
     SETTINGS_MANAGE = "settings.manage"
+    # Spare parts / material requests raised from tickets
+    PARTS_APPROVE = "parts.approve"
 
 
 _EMPLOYEE: frozenset[Permission] = frozenset(
@@ -64,14 +68,13 @@ _ENGINEER: frozenset[Permission] = _EMPLOYEE | {
     Permission.AI_OVERRIDE,
     Permission.KB_WRITE,
     Permission.AUTOMATION_REQUEST,
-    Permission.DASHBOARD_VIEW,
-    Permission.ANALYTICS_VIEW,
 }
 
 BUILT_IN_ROLE_PERMISSIONS: dict[BuiltInRole, frozenset[Permission]] = {
     BuiltInRole.EMPLOYEE: _EMPLOYEE,
     BuiltInRole.IT_ENGINEER: _ENGINEER,
     BuiltInRole.IT_ADMIN: frozenset(Permission),
+    BuiltInRole.OWNER: frozenset(Permission),
 }
 
 USER_STATUSES = ("invited", "active", "disabled")

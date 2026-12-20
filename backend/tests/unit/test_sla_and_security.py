@@ -69,9 +69,10 @@ def test_due_times_shift_by_paused_time() -> None:
 
 
 def test_ticket_numbers() -> None:
-    assert format_number(1042) == "NX-001042"
+    assert format_number(1042) == "PD-001042"
     assert (
         parse_number("nx-001042") == 1042
+        and parse_number("pd-001042") == 1042
         and parse_number("#77") == 77
         and parse_number("laptop") is None
     )

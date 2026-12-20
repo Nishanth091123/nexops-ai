@@ -342,9 +342,15 @@ def suggest_solution(db: Session, p: Principal, ticket_id: uuid.UUID) -> AiSugge
     query = f"{t.title}\n{t.description}"[:500]
     _mode, hits = kb.search(db, p, query, top_k=5)
     hits = [h for h in hits if not h.flagged]
-    resolved = similar_tickets(
-        db, t.tenant_id, query, exclude=t.id, open_only=False, limit=3, min_rank=0.1
-    )
+    from nexops.modules.tickets.application.service import can_see
+
+    resolved = [
+        (other, score)
+        for other, score in similar_tickets(
+            db, t.tenant_id, query, exclude=t.id, open_only=False, limit=6, min_rank=0.1
+        )
+        if can_see(db, p, other)  # never draw on another department's tickets
+    ][:3]
     if not hits and not resolved:
         raise AppError(
             "No knowledge-base article or resolved ticket matches this ticket, so no solution "

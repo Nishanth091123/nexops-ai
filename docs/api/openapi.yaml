@@ -34,6 +34,8 @@ tags:
   - { name: Admin }
   - { name: Audit }
   - { name: Notifications }
+  - { name: Parts, description: "Spare and part requests raised from tickets, approved by the IT Manager or Owner" }
+  - { name: Reports, description: "Management resolution reports (issue, root cause, fix, parts, time)" }
   - { name: Platform }
 
 paths:
@@ -420,6 +422,9 @@ paths:
         - { name: sla, in: query, schema: { type: string, enum: [breached, at_risk, ok] } }
         - { name: sort, in: query, schema: { type: string, enum: [created_at, -created_at, priority, resolution_due_at], default: -created_at } }
         - { name: my_groups, in: query, description: "Only tickets routed to an assignment group the caller belongs to", schema: { type: boolean, default: false } }
+        - { name: department_id, in: query, description: "Requester's department", schema: { type: string, format: uuid } }
+        - { name: created_from, in: query, schema: { type: string, format: date-time } }
+        - { name: created_to, in: query, description: "Created before this time (e.g. tickets open more than 7 days)", schema: { type: string, format: date-time } }
       responses:
         "200":
           description: Page of tickets
@@ -458,6 +463,188 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TicketQueues" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /tickets/{ticket_id}/eta:
+    put:
+      tags: [Tickets]
+      operationId: setTicketEta
+      x-permission: ticket.update
+      summary: Set or clear the expected completion date shown to the requester (open tickets only).
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EtaRequest" }
+      responses:
+        "200":
+          description: Updated ticket
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /tickets/{ticket_id}/part-requests:
+    get:
+      tags: [Parts]
+      operationId: listTicketPartRequests
+      x-permission: ticket.update
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      responses:
+        "200":
+          description: Part requests raised on this ticket
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/PartRequest" } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Parts]
+      operationId: createPartRequest
+      x-permission: ticket.update
+      summary: Ask IT stores for a spare or part. Approvers (IT Manager, Owner) are notified.
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PartRequestCreate" }
+      responses:
+        "201":
+          description: Part request created with status requested
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PartRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /part-requests:
+    get:
+      tags: [Parts]
+      operationId: listPartRequests
+      x-permission: parts.approve
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [requested, approved, rejected, ordered, received, cancelled] } }
+      responses:
+        "200":
+          description: Part requests (default all open ones), newest first
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/PartRequest" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /part-requests/{request_id}/decision:
+    post:
+      tags: [Parts]
+      operationId: decidePartRequest
+      x-permission: parts.approve
+      summary: Approve or reject. Nobody can approve their own request.
+      parameters: [{ $ref: "#/components/parameters/RequestId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PartDecision" }
+      responses:
+        "200":
+          description: Decided request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PartRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /part-requests/{request_id}/status:
+    post:
+      tags: [Parts]
+      operationId: updatePartRequestStatus
+      x-permission: ticket.update
+      summary: Move an approved request to ordered or received, or cancel an open one.
+      parameters: [{ $ref: "#/components/parameters/RequestId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PartProgress" }
+      responses:
+        "200":
+          description: Updated request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PartRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /tickets/{ticket_id}/report:
+    get:
+      tags: [Reports]
+      operationId: getTicketReport
+      x-permission: ticket.update
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      responses:
+        "200":
+          description: The management report, or null when none is written yet
+          content:
+            application/json:
+              schema: { oneOf: [{ $ref: "#/components/schemas/ResolutionReport" }, { type: "null" }] }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Reports]
+      operationId: saveTicketReport
+      x-permission: ticket.update
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResolutionReportInput" }
+      responses:
+        "200":
+          description: Saved report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResolutionReport" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /tickets/{ticket_id}/report/draft:
+    post:
+      tags: [Reports]
+      operationId: draftTicketReport
+      x-permission: ticket.update
+      summary: AI-drafted report text for the engineer to review. Nothing is saved.
+      parameters: [{ $ref: "#/components/parameters/TicketId" }]
+      responses:
+        "200":
+          description: AI draft (ai_generated is always true)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResolutionReportDraft" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/AiUnavailable" }
+  /reports:
+    get:
+      tags: [Reports]
+      operationId: listReports
+      x-permission: analytics.view
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 365, default: 90 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 100 } }
+      responses:
+        "200":
+          description: Management reports, newest first
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/ResolutionReport" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /reports/export:
+    get:
+      tags: [Reports]
+      operationId: exportReports
+      x-permission: analytics.view
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 365, default: 90 } }
+      responses:
+        "200":
+          description: CSV file (spreadsheet formulas neutralised)
+          content:
+            text/csv:
+              schema: { type: string }
         "403": { $ref: "#/components/responses/Forbidden" }
   /tickets/{ticket_id}:
     get:
@@ -1473,6 +1660,33 @@ paths:
                     category: { type: string }
                     count: { type: integer }
                     share: { type: number }
+  /dashboard/breakdown:
+    get:
+      tags: [Dashboard]
+      operationId: getDashboardBreakdown
+      x-permission: dashboard.view
+      parameters: [{ $ref: "#/components/parameters/Range" }]
+      responses:
+        "200":
+          description: Open, at-risk, breached, P1 and resolved counts per department and per assignment group
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DashboardBreakdown" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /dashboard/critical:
+    get:
+      tags: [Dashboard]
+      operationId: getDashboardCritical
+      x-permission: dashboard.view
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        "200":
+          description: Open tickets needing attention (P1, SLA breached, or open longer than stale_days)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CriticalIssues" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /dashboard/workload:
     get:
       tags: [Dashboard]
@@ -1995,7 +2209,7 @@ components:
       required: [id, number, title, status, priority, severity, requester, created_at, sla_state, is_synthetic]
       properties:
         id: { type: string, format: uuid }
-        number: { type: string, examples: [NX-001042] }
+        number: { type: string, examples: [PD-001042] }
         title: { type: string }
         status: { $ref: "#/components/schemas/TicketStatus" }
         priority: { $ref: "#/components/schemas/Priority" }
@@ -2034,6 +2248,10 @@ components:
               oneOf: [{ $ref: "#/components/schemas/SlaRisk" }, { type: "null" }]
             comments: { type: array, items: { $ref: "#/components/schemas/Comment" } }
             attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }
+            eta_at: { type: [string, "null"], format: date-time, description: Expected completion date set by the engineer }
+            waiting_for_parts: { type: boolean, description: "A part request is still open (requested, approved or ordered)" }
+            requester_email: { type: [string, "null"], format: email, description: For the Email (mailto) button }
+            assignee_email: { type: [string, "null"], format: email }
     TicketPage:
       type: object
       required: [items, next_cursor]
@@ -2049,6 +2267,7 @@ components:
         body: { type: string }
         is_internal: { type: boolean }
         is_ai_generated: { type: boolean }
+        author_role: { type: [string, "null"], enum: [requester, engineer, manager, null], description: Badge shown in the conversation }
         created_at: { type: string, format: date-time }
     Attachment:
       type: object
@@ -2112,6 +2331,134 @@ components:
         name: { type: string }
         description: { type: [string, "null"] }
         members: { type: array, items: { $ref: "#/components/schemas/UserRef" } }
+    EtaRequest:
+      type: object
+      additionalProperties: false
+      required: [eta_at]
+      properties:
+        eta_at: { type: [string, "null"], format: date-time }
+    TicketRef:
+      type: object
+      required: [id, number, title, priority, status]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string }
+        title: { type: string }
+        priority: { type: string }
+        status: { type: string }
+    PartRequestCreate:
+      type: object
+      additionalProperties: false
+      required: [item, reason]
+      properties:
+        item: { type: string, minLength: 2, maxLength: 200 }
+        quantity: { type: integer, minimum: 1, maximum: 1000, default: 1 }
+        reason: { type: string, minLength: 5, maxLength: 2000 }
+        estimated_cost: { type: [integer, "null"], minimum: 0 }
+    PartDecision:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approve, reject] }
+        note: { type: [string, "null"], maxLength: 2000 }
+    PartProgress:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [ordered, received, cancelled] }
+    PartRequest:
+      type: object
+      required: [id, ticket, item, quantity, reason, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        ticket: { $ref: "#/components/schemas/TicketRef" }
+        item: { type: string }
+        quantity: { type: integer }
+        reason: { type: string }
+        estimated_cost: { type: [integer, "null"] }
+        status: { type: string, enum: [requested, approved, rejected, ordered, received, cancelled] }
+        requested_by: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        decided_by: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        decided_at: { type: [string, "null"], format: date-time }
+        decision_note: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+    ResolutionReportInput:
+      type: object
+      additionalProperties: false
+      required: [summary, fix]
+      properties:
+        summary: { type: string, minLength: 5, maxLength: 4000 }
+        root_cause: { type: [string, "null"], maxLength: 4000 }
+        fix: { type: string, minLength: 5, maxLength: 4000 }
+        parts_used: { type: [string, "null"], maxLength: 2000 }
+        time_spent_minutes: { type: [integer, "null"], minimum: 0 }
+    ResolutionReportDraft:
+      type: object
+      required: [summary, root_cause, fix, parts_used, ai_generated]
+      properties:
+        summary: { type: string }
+        root_cause: { type: string }
+        fix: { type: string }
+        parts_used: { type: string }
+        ai_generated: { type: boolean, const: true }
+    ResolutionReport:
+      type: object
+      required: [id, ticket, summary, fix, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        ticket: { $ref: "#/components/schemas/TicketRef" }
+        summary: { type: string }
+        root_cause: { type: [string, "null"] }
+        fix: { type: string }
+        parts_used: { type: [string, "null"] }
+        time_spent_minutes: { type: [integer, "null"] }
+        author: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        assignment_group: { type: [string, "null"] }
+        updated_at: { type: string, format: date-time }
+    BreakdownRow:
+      type: object
+      required: [id, name, open, at_risk, breached, resolved, p1_open]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        open: { type: integer }
+        at_risk: { type: integer }
+        breached: { type: integer, description: Open tickets past their resolution target }
+        resolved: { type: integer, description: Resolved inside the selected range }
+        p1_open: { type: integer }
+    DashboardBreakdown:
+      type: object
+      required: [departments, groups]
+      properties:
+        departments: { type: array, items: { $ref: "#/components/schemas/BreakdownRow" } }
+        groups: { type: array, items: { $ref: "#/components/schemas/BreakdownRow" } }
+    CriticalIssues:
+      type: object
+      required: [p1_open, breached, stale, total, stale_days, items]
+      properties:
+        p1_open: { type: integer }
+        breached: { type: integer }
+        stale: { type: integer }
+        total: { type: integer }
+        stale_days: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, number, title, priority, status, reasons, created_at]
+            properties:
+              id: { type: string, format: uuid }
+              number: { type: string }
+              title: { type: string }
+              priority: { type: string }
+              status: { type: string }
+              reasons: { type: array, items: { type: string, enum: [p1, breached, stale] } }
+              assignment_group: { type: [string, "null"] }
+              assignee: { type: [string, "null"] }
+              created_at: { type: string, format: date-time }
+              resolution_due_at: { type: [string, "null"], format: date-time }
     TicketQueues:
       type: object
       required: [mine, my_groups, unassigned, at_risk, breached, open]
