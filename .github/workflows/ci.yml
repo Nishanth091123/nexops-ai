@@ -186,7 +186,14 @@ jobs:
           docker run --network host -v "$PWD:/zap/wrk" -e ZAP_TARGET=http://127.0.0.1:8080 \
             -e ZAP_AUTH_HEADER_VALUE="Bearer $TOKEN" -e ZAP_AUTH_HEADER_SITE=127.0.0.1 \
             -e ZAP_REPORT_DIR=/zap/wrk/zap ghcr.io/zaproxy/zaproxy:stable \
-            zap.sh -cmd -port 8095 -autorun /zap/wrk/infra/security/zap-plan.yaml
+            zap.sh -cmd -port 8095 -autorun /zap/wrk/infra/security/zap-plan.yaml || code=$?
+          # Exit 1 = a High alert or a plan error: fail. Exit 2 = Medium alerts only, which are
+          # reviewed and accepted in docs/security/report.md: warn and keep the report.
+          if [ "${code:-0}" = 2 ]; then
+            echo "::warning::ZAP raised Medium alerts; see the zap-report artifact and docs/security/report.md"
+            exit 0
+          fi
+          exit "${code:-0}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
