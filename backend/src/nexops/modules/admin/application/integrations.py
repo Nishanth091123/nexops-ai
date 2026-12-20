@@ -87,6 +87,31 @@ def list_status(settings: Settings) -> list[dict[str, Any]]:
     return [status_of(k, settings) for k in DEFINITIONS]
 
 
+def _gemini_flash_models(settings: Settings, api_key: str) -> list[str]:
+    """Flash text models this key can call (generateContent), newest names first."""
+    try:
+        resp = httpx.get(
+            f"{settings.gemini_base_url.rstrip('/')}/models",
+            params={"pageSize": 200},
+            headers={"x-goog-api-key": api_key},
+            timeout=10,
+        )
+        models = resp.json().get("models", []) if resp.status_code == 200 else []
+    except (httpx.HTTPError, ValueError):
+        return []
+    names = [
+        str(m.get("name", "")).removeprefix("models/")
+        for m in models
+        if "generateContent" in m.get("supportedGenerationMethods", [])
+    ]
+    flash = [
+        n
+        for n in names
+        if "flash" in n and not any(x in n for x in ("image", "tts", "live", "audio"))
+    ]
+    return sorted(flash, reverse=True)[:8]
+
+
 def test(key: str, settings: Settings) -> dict[str, Any]:
     row = status_of(key, settings)
     if row["status"] != "configured":
@@ -99,6 +124,17 @@ def test(key: str, settings: Settings) -> dict[str, Any]:
                 headers={"x-goog-api-key": api_key.get_secret_value()},
                 timeout=10,
             )
+            if resp.status_code == 404:
+                # The key works but the model name does not exist: name the ones that do.
+                names = _gemini_flash_models(settings, api_key.get_secret_value())
+                hint = f" Available Flash models: {', '.join(names)}." if names else ""
+                return _row(
+                    key,
+                    "error",
+                    f"Model {settings.gemini_model} was not found (HTTP 404). "
+                    f"Set GEMINI_MODEL to an available model.{hint}",
+                    True,
+                )
             if resp.status_code != 200:
                 return _row(
                     key,

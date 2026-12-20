@@ -377,7 +377,12 @@ class LlmGateway:
                         started=started,
                         outcome=exc.outcome,
                     )
-                    log.warning("llm_call_failed", provider=provider.name, outcome=exc.outcome)
+                    log.warning(
+                        "llm_call_failed",
+                        provider=provider.name,
+                        outcome=exc.outcome,
+                        detail=str(exc),
+                    )
                     last = exc
                     if not exc.retryable:
                         break
