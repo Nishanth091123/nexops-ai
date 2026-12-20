@@ -57,7 +57,7 @@ test('forgot password: email link, new password works, old one stops working', a
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('alert')).toBeVisible()
   const signedIn = await signIn(email, fresh)
-  await expect(signedIn).toHaveURL(/\/tickets/)
+  await expect(signedIn).toHaveURL(/\/portal/)
 })
 
 test('an admin invites a new hire who activates the account from the email', async ({ signIn, page }) => {

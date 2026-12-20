@@ -66,8 +66,9 @@ and a React + TypeScript frontend. Details: [overview](docs/architecture/overvie
 | Copilot action proposals: the model may pick one catalogue workflow; the server validates it; the user must click *Submit for approval* | Done, tested with the scripted test double |
 | Security hardening: general per-IP and per-user rate limits, request-size limits, strict request schemas (unknown fields refused), `no-store` API caching, spoof-proof client IP behind proxies, prompt data-block escaping, hardened nginx headers/CSP, production config checks | Done, tested ([security report](docs/security/report.md)) |
 | Security test suite: generated role x endpoint matrix, IDOR and cross-tenant probes, SQL/NUL/XSS injection, mass assignment, upload abuse, token forgery, CSRF, rate limits, LLM red-team (hostile model output, prompt injection, PII) | Done: 73 tests, all passing |
-| Playwright end-to-end suite (23 tests) on a freshly built, seeded stack: auth flows, full ticket lifecycle across roles, RBAC, browser XSS, KB + Copilot, automation approvals, ML, admin | Done, all passing; also runs in CI |
+| Playwright end-to-end suite (26 tests) on a freshly built, seeded stack: auth flows, full ticket lifecycle across roles, RBAC, browser XSS, KB + Copilot, automation approvals, ML, admin | Done, all passing; also runs in CI |
 | Scans: Bandit, pip-audit, npm audit, gitleaks, OWASP ZAP authenticated active scan | Done: no open High findings (see report); all run in CI |
+| Service desk UX: employee self-service portal (search help, request by service, open requests, help articles); agent queues with live counts (My work, My groups, Unassigned, SLA at risk, SLA breached, All open); response/resolution SLA timers on tickets; Assign to me | Done, tested (API, vitest, Playwright) |
 | File storage: local disk, or `STORAGE_BACKEND=database` which also keeps every upload and model artifact in Postgres (`stored_blobs`) and restores it, checksum-verified, when the disk was wiped | Done, tested (wiped-disk and tampered-copy tests) |
 | Deployment (Render + Neon + Cloudflare Pages) | On hold by the project owner's choice; done as the last step |
 

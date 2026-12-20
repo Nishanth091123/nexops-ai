@@ -419,6 +419,7 @@ paths:
         - { name: group_id, in: query, schema: { type: string, format: uuid } }
         - { name: sla, in: query, schema: { type: string, enum: [breached, at_risk, ok] } }
         - { name: sort, in: query, schema: { type: string, enum: [created_at, -created_at, priority, resolution_due_at], default: -created_at } }
+        - { name: my_groups, in: query, description: "Only tickets routed to an assignment group the caller belongs to", schema: { type: boolean, default: false } }
       responses:
         "200":
           description: Page of tickets
@@ -445,6 +446,19 @@ paths:
               schema: { $ref: "#/components/schemas/TicketDetail" }
         "422": { $ref: "#/components/responses/ValidationError" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
+  /tickets/queues:
+    get:
+      tags: [Tickets]
+      operationId: getTicketQueues
+      x-permission: ticket.read.all
+      summary: Open-ticket counts for the agent workspace queues.
+      responses:
+        "200":
+          description: Counts of open tickets
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketQueues" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /tickets/{ticket_id}:
     get:
       tags: [Tickets]
@@ -2098,6 +2112,16 @@ components:
         name: { type: string }
         description: { type: [string, "null"] }
         members: { type: array, items: { $ref: "#/components/schemas/UserRef" } }
+    TicketQueues:
+      type: object
+      required: [mine, my_groups, unassigned, at_risk, breached, open]
+      properties:
+        mine: { type: integer, description: Open tickets assigned to the caller }
+        my_groups: { type: integer, description: Open tickets in the caller's assignment groups }
+        unassigned: { type: integer }
+        at_risk: { type: integer, description: Open tickets whose SLA is at risk }
+        breached: { type: integer }
+        open: { type: integer }
     AssignmentGroupInput:
       type: object
       additionalProperties: false

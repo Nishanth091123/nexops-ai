@@ -2,7 +2,7 @@ import { EMPLOYEE, EMPLOYEE_2, ENGINEER, expect, test } from '../support/fixture
 
 test('employee sees only their own work and no staff screens', async ({ signIn }) => {
   const emp = await signIn(EMPLOYEE)
-  await expect(emp).toHaveURL(/\/tickets/)
+  await expect(emp).toHaveURL(/\/portal/)
   for (const name of ['Dashboard', 'Administration', 'Automation']) {
     await expect(emp.getByRole('link', { name })).toHaveCount(0)
   }

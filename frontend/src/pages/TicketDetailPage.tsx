@@ -9,6 +9,7 @@ import { OPEN_STATUSES, statusMenuOptions } from '../lib/tickets'
 import { useToast } from '../lib/toast'
 import type { AssignmentGroup, Category, HistoryEntry, Page, SlaRisk, TicketDetail, TicketSummary } from '../lib/types'
 import { cn } from '../lib/cn'
+import { useNow } from '../lib/useNow'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Badge, HonestyLabel } from '../components/ui/Badge'
@@ -81,9 +82,13 @@ export function TicketDetailPage() {
 
   return (
     <div className="mx-auto max-w-[1400px] space-y-5">
-      <Button variant="ghost" size="sm" onClick={() => void navigate('/tickets')}>
-        <ArrowLeft className="size-4" /> All tickets
-      </Button>
+      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-text-muted">
+        <Link to="/tickets" className="inline-flex items-center gap-1 hover:text-text">
+          <ArrowLeft className="size-4" /> Tickets
+        </Link>
+        <span aria-hidden>/</span>
+        <span className="font-mono text-text">{t.number}</span>
+      </nav>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 space-y-2">
           <p className="font-mono text-sm text-text-muted">{t.number}</p>
@@ -112,6 +117,11 @@ export function TicketDetailPage() {
                 </option>
               ))}
             </Select>
+          )}
+          {can('ticket.assign') && staff && open && t.assignee?.id !== user?.id && (
+            <Button variant="secondary" disabled={action.isPending} onClick={() => user && run(`/tickets/${t.id}/assign`, { assignee_id: user.id })}>
+              Assign to me
+            </Button>
           )}
           {can('ticket.assign') && t.status !== 'closed' && (
             <Button variant="secondary" onClick={() => setDialog('assign')}>
@@ -182,6 +192,7 @@ export function TicketDetailPage() {
         </div>
 
         <div className="space-y-5">
+          <SlaTargetsCard ticket={t} />
           {t.sla_risk && <SlaRiskCard risk={t.sla_risk} />}
           {can('ticket.read.all') && <AiPanel ticket={t} onApplied={() => refresh()} />}
           <Card className="rounded-panel">
@@ -730,6 +741,64 @@ function SlaRiskCard({ risk }: { risk: SlaRisk }) {
           ))}
         </ul>
       )}
+    </Card>
+  )
+}
+
+/** Response and resolution targets with time left, like the SLA timers of a service desk. */
+function SlaTargetsCard({ ticket: t }: { ticket: TicketDetail }) {
+  const now = useNow()
+  const open = OPEN_STATUSES.includes(t.status)
+  const rows = [
+    { label: 'First response', due: t.response_due_at, done: t.first_response_at },
+    { label: 'Resolution', due: t.resolution_due_at, done: t.resolved_at },
+  ]
+  return (
+    <Card className="rounded-panel">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="font-semibold">SLA targets</h2>
+        <SlaBadge state={t.sla_state} />
+      </div>
+      <div className="space-y-4">
+        {rows.map((r) => {
+          if (!r.due) return null
+          const start = new Date(t.created_at).getTime()
+          const due = new Date(r.due).getTime()
+          const end = r.done ? new Date(r.done).getTime() : now
+          const used = Math.min(1, Math.max(0, (end - start) / Math.max(1, due - start)))
+          const late = end > due
+          const paused = t.sla_state === 'paused' && !r.done
+          const text = r.done
+            ? `${late ? 'Missed' : 'Met'} · ${dateTime(r.done)}`
+            : !open
+              ? 'Not applicable'
+              : paused
+                ? 'Paused while waiting on the requester'
+                : late
+                  ? `Overdue by ${relativeTime(r.due, now).replace(' ago', '')}`
+                  : `Due ${relativeTime(r.due, now)}`
+          return (
+            <div key={r.label}>
+              <div className="flex items-baseline justify-between gap-2 text-sm">
+                <span className="font-medium whitespace-nowrap">{r.label}</span>
+                <span title={`Target: ${dateTime(r.due)}`} className={cn('text-right text-xs', late ? 'text-danger-soft' : 'text-text-muted')}>
+                  {text}
+                </span>
+              </div>
+              <div
+                className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2"
+                role="meter"
+                aria-label={`${r.label} target time used`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(used * 100)}
+              >
+                <div className={cn('h-full rounded-full', late ? 'bg-danger' : used > 0.75 ? 'bg-warning' : 'bg-success')} style={{ width: `${Math.round(used * 100)}%` }} />
+              </div>
+            </div>
+          )
+        })}
+      </div>
     </Card>
   )
 }

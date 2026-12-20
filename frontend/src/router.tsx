@@ -23,6 +23,7 @@ const RolesPage = lazy(() => import('./pages/admin/RolesPage').then((m) => ({ de
 const DepartmentsPage = lazy(() => import('./pages/admin/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })))
 const CategoriesPage = lazy(() => import('./pages/admin/CategoriesPage').then((m) => ({ default: m.CategoriesPage })))
 const GroupsPage = lazy(() => import('./pages/admin/GroupsPage').then((m) => ({ default: m.GroupsPage })))
+const PortalPage = lazy(() => import('./pages/PortalPage').then((m) => ({ default: m.PortalPage })))
 const SlaPage = lazy(() => import('./pages/admin/SlaPage').then((m) => ({ default: m.SlaPage })))
 const IntegrationsPage = lazy(() => import('./pages/admin/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })))
 const ModelsPage = lazy(() => import('./pages/admin/ModelsPage').then((m) => ({ default: m.ModelsPage })))
@@ -47,6 +48,7 @@ export const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: <Home /> },
+      { path: 'portal', element: <PortalPage /> },
       { path: 'dashboard', element: <RequirePermission permission="dashboard.view"><DashboardPage /></RequirePermission> },
       { path: 'tickets', element: <TicketsPage /> },
       { path: 'tickets/new', element: <NewTicketPage /> },

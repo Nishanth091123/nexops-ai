@@ -11,7 +11,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, BinaryIO
 
-from sqlalchemy import ColumnElement, and_, func, literal, or_, select
+from sqlalchemy import ColumnElement, Select, and_, func, literal, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -396,6 +396,32 @@ def sla_filter(kind: str, now: datetime) -> ColumnElement[bool]:
     )
 
 
+def _my_group_ids(p: Principal) -> Select[tuple[uuid.UUID]]:
+    return select(assignment_group_members.c.group_id).where(
+        assignment_group_members.c.user_id == p.id
+    )
+
+
+def queue_counts(db: Session, p: Principal) -> dict[str, int]:
+    """Open-ticket counts for the agent workspace queues (IT staff only)."""
+    if not p.can(READ_ALL):
+        raise Forbidden("You do not have permission to view ticket queues.")
+    now = _now()
+    open_ = and_(Ticket.tenant_id == p.tenant_id, Ticket.status.in_(_OPEN))
+    row = db.execute(
+        select(
+            func.count().filter(Ticket.assignee_id == p.id),
+            func.count().filter(Ticket.assignment_group_id.in_(_my_group_ids(p))),
+            func.count().filter(Ticket.assignee_id.is_(None)),
+            func.count().filter(sla_filter("at_risk", now)),
+            func.count().filter(sla_filter("breached", now)),
+            func.count(),
+        ).where(open_)
+    ).one()
+    keys = ("mine", "my_groups", "unassigned", "at_risk", "breached", "open")
+    return {k: int(v or 0) for k, v in zip(keys, row, strict=True)}
+
+
 def list_tickets(
     db: Session,
     p: Principal,
@@ -410,6 +436,7 @@ def list_tickets(
     sort: str,
     cursor: str | None,
     limit: int,
+    my_groups: bool = False,
 ) -> tuple[list[Ticket], str | None]:
     stmt = select(Ticket).where(Ticket.tenant_id == p.tenant_id)
     if not p.can(READ_ALL):
@@ -444,6 +471,8 @@ def list_tickets(
                 ) from exc
     if group_id:
         stmt = stmt.where(Ticket.assignment_group_id == group_id)
+    if my_groups:
+        stmt = stmt.where(Ticket.assignment_group_id.in_(_my_group_ids(p)))
     if sla:
         stmt = stmt.where(sla_filter(sla, _now()))
     spec = _sort_spec(sort)

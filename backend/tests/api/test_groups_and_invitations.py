@@ -142,3 +142,35 @@ def test_resend_invitation_needs_user_manage(login: Callable[..., Session]) -> N
     assert_error(eng.post(f"/users/{_uid(admin)}/invitations"), 403)
     assert_error(admin.post("/users/00000000-0000-0000-0000-000000000000/invitations"), 404)
     assert_error(admin.post(f"/users/{_uid(admin)}/invitations"), 409, "not_invited")
+
+
+def test_agent_queues_and_my_groups_filter(login: Callable[..., Session]) -> None:
+    admin, eng, emp = login(ADMIN), login(ENGINEER), login(EMPLOYEE)
+    g = admin.post(
+        "/admin/assignment-groups", json={"name": "Queue test", "member_ids": [_uid(eng)]}
+    ).json()
+    before = eng.get("/tickets/queues").json()
+    assert set(before) == {"mine", "my_groups", "unassigned", "at_risk", "breached", "open"}
+    cat = next(c for c in emp.get("/ticket-categories").json() if c["name"] == "Hardware")
+    t = emp.post(
+        "/tickets",
+        json={
+            "title": "Monitor flickers",
+            "description": "External monitor flickers.",
+            "category_id": cat["id"],
+            "subcategory_id": cat["subcategories"][0]["id"],
+        },
+    ).json()
+    moved = eng.post(f"/tickets/{t['id']}/assign", json={"assignment_group_id": g["id"]})
+    assert moved.status_code == 200, moved.text
+    after = eng.get("/tickets/queues").json()
+    assert after["my_groups"] == before["my_groups"] + 1
+    assert after["open"] == before["open"] + 1
+    assert after["unassigned"] == before["unassigned"] + 1
+    mine = eng.get("/tickets", params={"my_groups": "true", "limit": 100}).json()["items"]
+    assert t["id"] in {x["id"] for x in mine}
+    assert all(x["assignment_group"] for x in mine)
+    # admin is not in the group: the same filter does not show it
+    other = admin.get("/tickets", params={"my_groups": "true", "limit": 100}).json()["items"]
+    assert t["id"] not in {x["id"] for x in other}
+    assert_error(emp.get("/tickets/queues"), 403)

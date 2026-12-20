@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, Bot, ChevronDown, LayoutDashboard, LogOut, Menu, Search, ShieldCheck, Ticket, UserCircle2, Workflow, X } from 'lucide-react'
+import { BookOpen, Bot, ChevronDown, House, LayoutDashboard, LogOut, Menu, Search, ShieldCheck, Ticket, UserCircle2, Workflow, X } from 'lucide-react'
 import { useAuth } from '../../lib/auth'
 import { useLiveUpdates } from '../../lib/live'
 import { initials } from '../../lib/format'
@@ -15,6 +15,7 @@ interface NavItem { to: string; label: string; icon: typeof Ticket; permission?:
 
 // Only modules that are built appear here; later modules are added on the day they ship.
 const NAV: NavItem[] = [
+  { to: '/portal', label: 'Service portal', icon: House, permission: ['ticket.create'] },
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, permission: ['dashboard.view'] },
   { to: '/tickets', label: 'Tickets', icon: Ticket, permission: ['ticket.read.own', 'ticket.read.all'] },
   { to: '/copilot', label: 'AI Copilot', icon: Bot, permission: ['copilot.use'] },

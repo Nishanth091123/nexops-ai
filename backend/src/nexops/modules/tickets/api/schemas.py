@@ -121,6 +121,17 @@ class TicketPage(BaseModel):
     next_cursor: str | None
 
 
+class TicketQueues(BaseModel):
+    """Counts of open tickets per agent queue."""
+
+    mine: int
+    my_groups: int
+    unassigned: int
+    at_risk: int
+    breached: int
+    open: int
+
+
 class AssignRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     assignee_id: uuid.UUID | None = None

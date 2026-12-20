@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Paperclip, Sparkles } from 'lucide-react'
 import { api } from '../lib/api'
@@ -44,6 +44,12 @@ export function NewTicketPage() {
   const title = useWatch({ control, name: 'title' })
   const description = useWatch({ control, name: 'description' })
   const aiStatus = useAiStatus()
+  // Opened from a service tile in the portal (?category_id=...): preselect that service.
+  const [params] = useSearchParams()
+  const preset = params.get('category_id')
+  useEffect(() => {
+    if (preset && categories.data?.some((c) => c.id === preset)) setValue('category_id', preset)
+  }, [preset, categories.data, setValue])
   const [debounced, setDebounced] = useState({ title: '', description: '' })
   useEffect(() => {
     const id = setTimeout(() => setDebounced({ title: title.trim(), description: description.trim() }), 900)

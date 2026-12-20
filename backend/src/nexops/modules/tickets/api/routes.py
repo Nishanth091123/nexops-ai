@@ -31,6 +31,7 @@ from nexops.modules.tickets.api.schemas import (
     TicketCreate,
     TicketDetail,
     TicketPage,
+    TicketQueues,
     TicketUpdate,
     UserRef,
 )
@@ -72,6 +73,7 @@ def list_tickets(
     group_id: uuid.UUID | None = None,
     sla: Literal["breached", "at_risk", "ok"] | None = None,
     sort: Literal["created_at", "-created_at", "priority", "resolution_due_at"] = "-created_at",
+    my_groups: bool = False,
 ) -> TicketPage:
     rows, next_cursor = tickets.list_tickets(
         db,
@@ -86,6 +88,7 @@ def list_tickets(
         sort=sort,
         cursor=cursor,
         limit=limit,
+        my_groups=my_groups,
     )
     return TicketPage(
         items=serializers.summaries(db, rows, include_predictions=p.can("ticket.read.all")),
@@ -110,6 +113,12 @@ def create_ticket(
     idempotency.remember("ticket", p.id, idempotency_key, t.id)
     dispatch.classify_ticket(str(t.id))  # AI suggestion for IT staff to review; never auto-applied
     return _detail(db, p, t.id)
+
+
+@router.get("/tickets/queues", operation_id="getTicketQueues", tags=["Tickets"])
+def ticket_queues(p: StaffReader, db: DbSession) -> TicketQueues:
+    """Open-ticket counts for the agent workspace: mine, my groups, unassigned, SLA at risk..."""
+    return TicketQueues(**tickets.queue_counts(db, p))
 
 
 @router.get("/tickets/{ticket_id}", operation_id="getTicket", tags=["Tickets"])

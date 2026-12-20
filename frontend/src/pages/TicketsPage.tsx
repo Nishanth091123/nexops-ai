@@ -13,7 +13,27 @@ import { Input, Select } from '../components/ui/Field'
 import { EmptyState, ErrorState, LoadingBlock, Spinner } from '../components/ui/States'
 import { TicketTable } from '../components/tickets/TicketTable'
 
-const FILTER_KEYS = ['q', 'status', 'priority', 'category_id', 'assignee_id', 'sla', 'sort'] as const
+const FILTER_KEYS = ['q', 'status', 'priority', 'category_id', 'assignee_id', 'sla', 'sort', 'my_groups'] as const
+
+interface TicketQueues { mine: number; my_groups: number; unassigned: number; at_risk: number; breached: number; open: number }
+type QueueKey = keyof TicketQueues | 'all'
+const OPEN = OPEN_STATUSES.map((s) => ['status', s] as [string, string])
+
+/** Agent workspace queues, like the saved views of an enterprise service desk. */
+const STAFF_VIEWS: { key: QueueKey; label: string; params: [string, string][] }[] = [
+  { key: 'mine', label: 'My work', params: [['assignee_id', 'me'], ...OPEN] },
+  { key: 'my_groups', label: 'My groups', params: [['my_groups', 'true'], ...OPEN] },
+  { key: 'unassigned', label: 'Unassigned', params: [['assignee_id', 'none'], ...OPEN] },
+  { key: 'at_risk', label: 'SLA at risk', params: [['sla', 'at_risk'], ...OPEN] },
+  { key: 'breached', label: 'SLA breached', params: [['sla', 'breached'], ...OPEN] },
+  { key: 'open', label: 'All open', params: OPEN },
+  { key: 'all', label: 'All tickets', params: [] },
+]
+const EMPLOYEE_VIEWS: { key: string; label: string; params: [string, string][] }[] = [
+  { key: 'open', label: 'Open requests', params: OPEN },
+  { key: 'done', label: 'Resolved & closed', params: [['status', 'resolved'], ['status', 'closed']] },
+  { key: 'all', label: 'All', params: [] },
+]
 
 export function TicketsPage() {
   const { can } = useAuth()
@@ -39,6 +59,15 @@ export function TicketsPage() {
     assignee_id: params.get('assignee_id') ?? undefined,
     sla: params.get('sla') ?? undefined,
     sort: params.get('sort') ?? undefined,
+    my_groups: params.get('my_groups') ?? undefined,
+  }
+  const queues = useQuery({ queryKey: ['tickets', 'queues'], queryFn: () => api.get<TicketQueues>('/tickets/queues'), enabled: staff })
+  const views = staff ? STAFF_VIEWS : EMPLOYEE_VIEWS
+  const activeView = params.get('view') ?? 'all'
+  const openView = (v: (typeof views)[number]) => {
+    const next = new URLSearchParams(v.params)
+    if (v.key !== 'all') next.set('view', v.key)
+    setParams(next, { replace: true })
   }
   const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.get<Category[]>('/ticket-categories') })
   const list = useInfiniteQuery({
@@ -51,6 +80,7 @@ export function TicketsPage() {
   const update = (key: string, value: string | string[]) => {
     const next = new URLSearchParams(params)
     next.delete(key)
+    next.delete('view') // a changed filter no longer matches the saved view
     ;(Array.isArray(value) ? value : [value]).filter(Boolean).forEach((v) => next.append(key, v))
     setParams(next, { replace: true })
   }
@@ -74,6 +104,31 @@ export function TicketsPage() {
           </Button>
         )}
       </div>
+
+      <nav aria-label="Ticket views" className="-mb-1 flex gap-1 overflow-x-auto border-b border-border">
+        {views.map((v) => {
+          const count = staff && v.key !== 'all' ? queues.data?.[v.key as keyof TicketQueues] : undefined
+          const current = activeView === v.key
+          return (
+            <button
+              key={v.key}
+              type="button"
+              aria-current={current ? 'page' : undefined}
+              onClick={() => openView(v)}
+              className={`-mb-px flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-sm transition-colors ${
+                current ? 'border-primary font-medium text-text' : 'border-transparent text-text-muted hover:text-text'
+              }`}
+            >
+              {v.label}
+              {count !== undefined && (
+                <span className={`rounded-full px-1.5 py-0.5 text-[11px] leading-none ${v.key === 'breached' && count > 0 ? 'bg-danger/20 text-danger' : 'bg-surface-2 text-text-muted'}`}>
+                  {count}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </nav>
 
       <Card className="space-y-3 p-4">
         <form onSubmit={submitSearch} role="search" className="flex gap-2">
