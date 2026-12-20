@@ -8,6 +8,7 @@ RUN uv sync --locked --no-dev --extra ml --no-install-project
 COPY src ./src
 COPY alembic.ini ./
 COPY migrations ./migrations
+COPY bin ./bin
 RUN uv sync --locked --no-dev --extra ml
 
 FROM python:3.12-slim

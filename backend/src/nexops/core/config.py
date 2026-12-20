@@ -102,6 +102,14 @@ class Settings(BaseSettings):
     # Route tickets without a category from their text (trained classifier, no API key needed).
     auto_route: bool = True
     auto_route_min_confidence: float = 0.45
+    # Run the periodic jobs (SLA risk scoring, approval expiry) on a thread inside the API.
+    # For single-instance hosts without a Celery beat process (Render free plan). One API
+    # instance only, or the jobs run once per instance (they are idempotent, so that is safe).
+    in_process_scheduler: bool = False
+
+    # Shared secret the edge proxy (Cloudflare Pages Function) sends as X-Edge-Secret. When set,
+    # every API request without it is refused, so the API cannot be called around the edge.
+    edge_secret: SecretStr | None = None
 
     # Email (empty = reset/invitation links go to the labelled dev mailbox)
     smtp_host: str | None = None
@@ -177,6 +185,8 @@ class Settings(BaseSettings):
             problems.append("COOKIE_SECURE cannot be false in production")
         if not self.frontend_url.startswith("https://"):
             problems.append("FRONTEND_URL must use https")
+        if self.edge_secret is not None and len(self.edge_secret.get_secret_value()) < 32:
+            problems.append("EDGE_SECRET must be at least 32 characters")
         return problems
 
     @property

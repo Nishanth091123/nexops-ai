@@ -3,7 +3,7 @@
 An AI-assisted IT Service Management platform: ticketing with SLAs, AI triage, a
 knowledge-base Copilot with citations, SLA-breach prediction, and approval-gated automation.
 
-> **Status: core product complete (Day 7 of 7); deployment is prepared later.** Sign-in, roles, the full ticket lifecycle with SLAs,
+> **Status: core product complete; free-tier deployment (Cloudflare Pages + Render + Neon) in [docs/deploy.md](docs/deploy.md).** Sign-in, roles, the full ticket lifecycle with SLAs,
 > notifications, audit log, a live dashboard, the administration area, the knowledge base, AI triage,
 > the RAG Copilot, trained ML models (ticket classifier, SLA-breach risk) and approval-gated
 > automation work end to end. LLM features need an API key (Gemini, or any OpenAI-compatible

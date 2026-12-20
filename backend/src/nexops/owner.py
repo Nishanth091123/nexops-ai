@@ -2,6 +2,7 @@
 
     python -m nexops.owner                       # asks for email, name and password
     OWNER_EMAIL=... OWNER_PASSWORD=... python -m nexops.owner   # non-interactive
+    python -m nexops.owner --if-missing          # cloud start-up: create once, never reset
 
 Nothing here is stored in the repository: the email and password come from the prompt or from
 environment variables (for example a local, git-ignored ``.env``). The password is hashed with
@@ -103,7 +104,51 @@ def _ask(prompt: str, env: str) -> str:
     return value or input(prompt).strip()
 
 
+def owner_exists(db: Session, settings: Settings, email: str) -> bool:
+    tenant = seed_reference(db, settings)
+    return (
+        db.scalar(
+            select(User.id).where(
+                User.tenant_id == tenant.id, func.lower(User.email) == email.strip().lower()
+            )
+        )
+        is not None
+    )
+
+
+def _create_if_missing() -> None:
+    """Start-up hook for hosts without a shell: create the Owner once from OWNER_* variables.
+
+    Does nothing when OWNER_EMAIL or OWNER_PASSWORD is not set, or when that account already
+    exists, so a password changed in the app is never reset by a restart.
+    """
+    email = os.environ.get("OWNER_EMAIL", "").strip()
+    password = os.environ.get("OWNER_PASSWORD") or ""
+    if not email or not password:
+        print("Owner setup skipped (OWNER_EMAIL / OWNER_PASSWORD not set).")
+        return
+    settings = get_settings()
+    with get_sessionmaker()() as db:
+        if owner_exists(db, settings, email):
+            print("Owner account already exists; nothing changed.")
+            return
+        try:
+            ensure_owner(
+                db,
+                settings,
+                email=email,
+                full_name=os.environ.get("OWNER_NAME", ""),
+                password=password,
+            )
+        except OwnerSetupError as exc:
+            sys.exit(f"{exc} The Owner account was not created.")
+    print("Owner account created. You can now remove OWNER_PASSWORD from the host settings.")
+
+
 def main() -> None:  # pragma: no cover - interactive CLI wrapper
+    if "--if-missing" in sys.argv[1:]:
+        _create_if_missing()
+        return
     print("NexOps AI - create or update the Owner account (full access).")
     email = _ask("Owner email: ", "OWNER_EMAIL")
     name = _ask("Owner full name: ", "OWNER_NAME")

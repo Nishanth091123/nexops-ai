@@ -1,0 +1,66 @@
+# Render Blueprint for NexOps AI: the API (Docker, free plan) and a private Redis (Key Value).
+# The web app is served by Cloudflare Pages, which forwards /api to this service (docs/deploy.md).
+# Values marked "sync: false" are asked for when the Blueprint is created: paste them in the
+# Render dashboard, never in code or chat.
+services:
+  - type: web
+    name: nexops-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    # migrate -> reference data -> Owner (first time) -> ML models (first time) -> uvicorn
+    dockerCommand: ./bin/start-cloud.sh
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL # Neon connection string
+        sync: false
+      - key: GEMINI_API_KEY # Google AI Studio key
+        sync: false
+      - key: FRONTEND_URL # the Cloudflare Pages address, e.g. https://nexops-ai.pages.dev
+        sync: false
+      - key: OWNER_EMAIL
+        sync: false
+      - key: OWNER_NAME
+        sync: false
+      - key: OWNER_PASSWORD # used once to create the Owner; remove it after the first start
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: EDGE_SECRET # copy this value into Cloudflare Pages as EDGE_SECRET
+        generateValue: true
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: nexops-redis
+          property: connectionString
+      # Same-origin through the Cloudflare proxy, so no cross-origin browser access is needed.
+      - key: CORS_ORIGINS
+        value: "[]"
+      # Client -> Cloudflare (sets X-Forwarded-For) -> Render proxy (appends) -> API.
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: TRUSTED_PROXY_HOPS
+        value: "2"
+      # One free instance: jobs run inside the API, periodic jobs on a thread, files and models
+      # are also kept in PostgreSQL because the free disk is wiped on every restart.
+      - key: JOBS_EAGER
+        value: "true"
+      - key: IN_PROCESS_SCHEDULER
+        value: "true"
+      - key: STORAGE_BACKEND
+        value: database
+      - key: MLFLOW_TRACKING_URI
+        value: "off"
+      - key: MAX_UPLOAD_MB
+        value: "10"
+
+  - type: keyvalue
+    name: nexops-redis
+    plan: free
+    region: singapore
+    ipAllowList: [] # private: only Render services can connect

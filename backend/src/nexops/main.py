@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hmac
 import ipaddress
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -42,6 +44,7 @@ API_CSP = "default-src 'none'; frame-ancestors 'none'"
 # Liveness/readiness probes are never rate limited, so a busy client cannot fail health checks.
 UNLIMITED_PATHS = (f"{API_PREFIX}/health",)
 NOT_ALLOWED = "The request contains values that are not allowed."
+EDGE_SECRET_HEADER = "X-Edge-Secret"  # noqa: S105 - a header name, not a secret
 
 
 ROUTERS = (
@@ -92,7 +95,21 @@ def create_app() -> FastAPI:
     ):
         raise RuntimeError("Refusing to start in production: " + "; ".join(problems))
 
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if settings.in_process_scheduler:
+            from nexops.worker import scheduler
+
+            scheduler.start()
+            yield
+            scheduler.stop()
+        else:
+            yield
+
+    edge_secret = settings.edge_secret.get_secret_value() if settings.edge_secret else None
+
     app = FastAPI(
+        lifespan=lifespan,
         title=settings.app_name,
         version="0.5.0",
         docs_url=f"{API_PREFIX}/docs" if settings.docs_enabled else None,
@@ -135,6 +152,19 @@ def create_app() -> FastAPI:
         ip = _client_ip(request, settings.trust_proxy_headers, settings.trusted_proxy_hops)
         set_request_context(rid, ip, request.headers.get("User-Agent"))
         response: Response
+        if (
+            edge_secret
+            and not request.url.path.startswith(UNLIMITED_PATHS)
+            and not hmac.compare_digest(
+                request.headers.get(EDGE_SECRET_HEADER, "").encode(), edge_secret.encode()
+            )
+        ):
+            # Only the edge proxy knows the secret: direct calls to the API host are refused.
+            response = JSONResponse(
+                error_body("forbidden", "Use the NexOps AI web address."), status_code=403
+            )
+            response.headers[REQUEST_ID_HEADER] = rid
+            return response
         try:
             if request.method != "OPTIONS" and not request.url.path.startswith(UNLIMITED_PATHS):
                 rate_limit.hit(
