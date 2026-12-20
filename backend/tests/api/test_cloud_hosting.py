@@ -103,3 +103,21 @@ def test_in_process_scheduler_runs_the_periodic_jobs(monkeypatch: pytest.MonkeyP
     monkeypatch.undo()  # restore Event.wait so stop() can end the loop
     scheduler.stop()
     assert len(calls) >= 2  # kept running after the failing job
+
+
+def test_demo_data_in_production_needs_an_explicit_opt_in(
+    api_database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nexops import seed
+    from nexops.core.config import get_settings
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    get_settings.cache_clear()
+    with pytest.raises(SystemExit, match="ALLOW_DEMO_DATA"):
+        seed.run(demo=True, password=DEMO_PASSWORD, days=1, per_day=1, seed=1)
+    monkeypatch.setenv("ALLOW_DEMO_DATA", "true")
+    get_settings.cache_clear()
+    result = seed.run(demo=True, password=DEMO_PASSWORD, days=1, per_day=1, seed=1)
+    assert result.created_users == 0  # already seeded: idempotent, nothing duplicated
+    monkeypatch.undo()
+    get_settings.cache_clear()

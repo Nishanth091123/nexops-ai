@@ -136,8 +136,10 @@ class Settings(BaseSettings):
     storage_backend: Literal["local", "database"] = "local"
     max_upload_mb: int = 20
 
-    # Development seed only (python -m nexops.seed --demo).
+    # Demo seed (python -m nexops.seed --demo): SYNTHETIC demo users, tickets and KB articles.
     seed_demo_password: SecretStr | None = None
+    # Production refuses demo data unless this is set on purpose (a public portfolio demo).
+    allow_demo_data: bool = False
 
     @field_validator("database_url")
     @classmethod

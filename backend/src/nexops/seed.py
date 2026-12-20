@@ -489,9 +489,10 @@ def run(
         tenant = seed_reference(db, settings)
         result = SeedResult(tenant_id=tenant.id)
         if demo:
-            if settings.environment == Environment.PRODUCTION:
+            if settings.environment == Environment.PRODUCTION and not settings.allow_demo_data:
                 raise SystemExit(
-                    "Refusing to create demo users and synthetic tickets in production."
+                    "Refusing to create demo users and synthetic tickets in production "
+                    "(set ALLOW_DEMO_DATA=true for a labelled portfolio demo)."
                 )
             if not password:
                 raise SystemExit(

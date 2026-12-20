@@ -20,7 +20,9 @@ Browser ──► Cloudflare Pages (web app + /api proxy function) ──► Ren
 Free plan limits:
 - The Render API sleeps after about 15 minutes without traffic, and the first request after that takes about a minute.
 - Neon also pauses when it is idle.
-- Demo users and synthetic tickets are refused in production. Create real users from **Manage → Users**.
+- Demo users and synthetic tickets are refused in production unless you opt in (below).
+
+**Portfolio demo data (optional).** In Render → `nexops-api` → **Environment**, add `ALLOW_DEMO_DATA` = `true` and `SEED_DEMO_PASSWORD` = a password of your own, at least 12 characters. Do not use the dev password from the repository. On the next start, the app creates the demo users (`@demo.example.com`), about 90 days of SYNTHETIC tickets (flagged `is_synthetic`) and SYNTHETIC KB articles. This happens once; later starts do not duplicate them. Anyone you give that password can sign in, including as the demo IT Manager.
 
 ## 1. Code on GitHub
 
