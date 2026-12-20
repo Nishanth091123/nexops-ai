@@ -105,16 +105,41 @@ class GeminiProvider:
         self._base = settings.gemini_base_url.rstrip("/")
         self._headers = {"x-goog-api-key": api_key.get_secret_value()}
         self._client = client or httpx.Client(timeout=settings.llm_timeout_seconds)
+        self._send_thinking_level = True
+
+    # Gemini 3 models think before answering ("high" by default), and the thinking tokens share
+    # maxOutputTokens with the answer. Ask for light thinking, keep the recommended default
+    # temperature (1.0), and give the thinking its own headroom so answers are not cut off.
+    THINKING_LEVEL = "low"
+    THINKING_HEADROOM = 8192
+
+    @property
+    def _thinking_model(self) -> bool:
+        return self.model.startswith("gemini-3")
 
     def _body(self, system: str, user: str, params: dict[str, Any]) -> dict[str, Any]:
+        config: dict[str, Any] = {"maxOutputTokens": params.get("max_output_tokens", 2048)}
+        if self._thinking_model:
+            config["maxOutputTokens"] += self.THINKING_HEADROOM
+            if self._send_thinking_level:
+                config["thinkingConfig"] = {"thinkingLevel": self.THINKING_LEVEL}
+        else:
+            config["temperature"] = params.get("temperature", 0.2)
         return {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": user}]}],
-            "generationConfig": {
-                "temperature": params.get("temperature", 0.2),
-                "maxOutputTokens": params.get("max_output_tokens", 2048),
-            },
+            "generationConfig": config,
         }
+
+    def _rejects_thinking_level(self, resp: httpx.Response) -> bool:
+        """A model that does not know thinkingLevel answers 400: retry once without it."""
+        if resp.status_code != 400 or not self._send_thinking_level:
+            return False
+        if "thinking" not in resp.text.lower():
+            return False
+        self._send_thinking_level = False
+        log.warning("gemini_thinking_level_unsupported", model=self.model)
+        return True
 
     @staticmethod
     def _text(payload: dict[str, Any]) -> str:
@@ -128,7 +153,10 @@ class GeminiProvider:
         if cand.get("finishReason") in {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"}:
             raise ProviderError(f"Gemini stopped for safety reasons ({cand['finishReason']}).")
         parts = (cand.get("content") or {}).get("parts") or []
-        return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+        text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+        if not text and cand.get("finishReason") == "MAX_TOKENS":
+            raise ProviderError("Gemini used its whole output budget before answering.")
+        return text
 
     @staticmethod
     def _usage(payload: dict[str, Any], usage: Usage) -> None:
@@ -146,12 +174,12 @@ class GeminiProvider:
         if schema is not None:
             body["generationConfig"]["responseMimeType"] = "application/json"
             body["generationConfig"]["responseSchema"] = _gemini_schema(schema)
+        url = f"{self._base}/models/{self.model}:generateContent"
         try:
-            resp = self._client.post(
-                f"{self._base}/models/{self.model}:generateContent",
-                json=body,
-                headers=self._headers,
-            )
+            resp = self._client.post(url, json=body, headers=self._headers)
+            if self._rejects_thinking_level(resp):
+                body["generationConfig"].pop("thinkingConfig", None)
+                resp = self._client.post(url, json=body, headers=self._headers)
         except httpx.HTTPError as exc:
             raise _http_error(exc) from exc
         if resp.status_code != 200:
@@ -165,23 +193,37 @@ class GeminiProvider:
         self, system: str, user: str, *, params: dict[str, Any], usage: Usage
     ) -> Iterator[str]:
         url = f"{self._base}/models/{self.model}:streamGenerateContent?alt=sse"
-        try:
-            with self._client.stream(
-                "POST", url, json=self._body(system, user, params), headers=self._headers
-            ) as resp:
-                if resp.status_code != 200:
-                    resp.read()
-                    raise _status_error(resp, "Gemini")
-                for line in resp.iter_lines():
-                    if not line.startswith("data:"):
-                        continue
-                    payload = json.loads(line[5:].strip())
-                    self._usage(payload, usage)
-                    text = self._text(payload)
-                    if text:
-                        yield text
-        except httpx.HTTPError as exc:
-            raise _http_error(exc) from exc
+        for attempt in (1, 2):
+            try:
+                with self._client.stream(
+                    "POST", url, json=self._body(system, user, params), headers=self._headers
+                ) as resp:
+                    if resp.status_code != 200:
+                        resp.read()
+                        if attempt == 1 and self._rejects_thinking_level(resp):
+                            continue
+                        raise _status_error(resp, "Gemini")
+                    emitted = False
+                    last: dict[str, Any] = {}
+                    for line in resp.iter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        payload = json.loads(line[5:].strip())
+                        last = payload
+                        self._usage(payload, usage)
+                        cands = payload.get("candidates") or []
+                        if cands and cands[0].get("finishReason") == "MAX_TOKENS" and emitted:
+                            return  # the answer so far is kept; it just ran long
+                        text = self._text(payload)
+                        if text:
+                            emitted = True
+                            yield text
+                    if not emitted:
+                        self._text(last)  # raises with the reason (blocked, budget used up)
+                        raise ProviderError("Gemini returned an empty answer.")
+                    return
+            except httpx.HTTPError as exc:
+                raise _http_error(exc) from exc
 
 
 class OpenAICompatibleProvider:
@@ -427,6 +469,12 @@ class LlmGateway:
                     emitted = True
                     yield delta
             except ProviderError as exc:
+                log.warning(
+                    "llm_stream_failed",
+                    provider=provider.name,
+                    outcome=exc.outcome,
+                    detail=str(exc),
+                )
                 self._record(
                     tenant_id=tenant_id,
                     user_id=user_id,

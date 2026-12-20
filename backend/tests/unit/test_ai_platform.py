@@ -211,6 +211,62 @@ def test_gemini_stream_parses_sse_and_skips_thoughts() -> None:
     assert (usage.input_tokens, usage.output_tokens) == (50, 4)
 
 
+def test_gemini_3_asks_for_light_thinking_with_its_own_token_headroom() -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+
+    provider = GeminiProvider(_settings(gemini_api_key="k"), client=_client(handler))
+    provider.generate("s", "u", schema=None, params={"temperature": 0.1, "max_output_tokens": 512})
+    config = bodies[0]["generationConfig"]
+    assert config["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert config["maxOutputTokens"] == 512 + GeminiProvider.THINKING_HEADROOM
+    assert "temperature" not in config  # Gemini 3: keep the recommended default
+
+    older = GeminiProvider(
+        _settings(gemini_api_key="k", gemini_model="gemini-2.5-flash"), client=_client(handler)
+    )
+    older.generate("s", "u", schema=None, params={"temperature": 0.1, "max_output_tokens": 512})
+    assert bodies[1]["generationConfig"] == {"maxOutputTokens": 512, "temperature": 0.1}
+
+
+def test_gemini_retries_once_without_thinking_level_when_the_model_rejects_it() -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "thinkingConfig" in body["generationConfig"]:
+            return httpx.Response(400, json={"error": {"message": "thinking_level not supported"}})
+        reply = {"candidates": [{"content": {"parts": [{"text": "fine"}]}}]}
+        if request.url.params.get("alt") == "sse":
+            return httpx.Response(200, text=f"data: {json.dumps(reply)}\r\n\r\n")
+        return httpx.Response(200, json=reply)
+
+    provider = GeminiProvider(_settings(gemini_api_key="k"), client=_client(handler))
+    assert provider.generate("s", "u", schema=None, params={}).text == "fine"
+    usage = Usage()
+    assert "".join(provider.stream("s", "u", params={}, usage=usage)) == "fine"
+    assert len(bodies) == 3  # one rejected call, then never sent again
+
+
+def test_gemini_empty_answer_after_using_the_budget_is_an_error() -> None:
+    reply = {"candidates": [{"content": {"parts": []}, "finishReason": "MAX_TOKENS"}]}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("alt") == "sse":
+            return httpx.Response(200, text=f"data: {json.dumps(reply)}\r\n\r\n")
+        return httpx.Response(200, json=reply)
+
+    provider = GeminiProvider(_settings(gemini_api_key="k"), client=_client(handler))
+    with pytest.raises(ProviderError, match="budget"):
+        provider.generate("s", "u", schema=None, params={})
+    with pytest.raises(ProviderError, match="budget"):
+        list(provider.stream("s", "u", params={}, usage=Usage()))
+
+
 def test_openai_compatible_generate_and_stream() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/chat/completions"

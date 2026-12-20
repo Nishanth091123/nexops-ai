@@ -78,7 +78,7 @@ class Settings(BaseSettings):
     )
     fallback_llm_model: str | None = None
     fallback_llm_api_key: SecretStr | None = None
-    llm_timeout_seconds: float = 30.0
+    llm_timeout_seconds: float = 60.0
     llm_max_retries: int = 1
     # Embeddings need the optional "embeddings" extra (sentence-transformers) and the model files.
     # Off: search runs keyword-only and says so (search_mode: keyword_only).
