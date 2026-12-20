@@ -16,3 +16,4 @@
 | [0012](0012-multi-tenancy.md) | Shared schema with tenant_id; row-level security later |
 | [0013](0013-testing.md) | Testing strategy |
 | [0014](0014-runtime-versions.md) | Pinned runtimes and lock files |
+| [0015](0015-role-portals.md) | Three role portals; engineers scoped to their own groups |

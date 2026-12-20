@@ -12,7 +12,23 @@ knowledge-base Copilot with citations, SLA-breach prediction, and approval-gated
 > hardening, a 73-test security suite, a Playwright browser suite and an OWASP ZAP scan:
 > see the [security report](docs/security/report.md). Day 7 added assignment-group management,
 > resending invitations, and a database storage option so uploads and models survive hosts whose
-> disk is wiped on restart. See [What works today](#what-works-today).
+> disk is wiped on restart. The portals stage added one sign-in with three role portals (below).
+> See [What works today](#what-works-today).
+
+## Three portals, one sign-in
+PraganyaDesk AI is the IT service desk of **Praganya Tech Solutions**. After sign-in each person
+lands in the portal for their role, and the API enforces the same limits (a hidden screen is
+never the only protection).
+
+| Portal | Who | Home | What they see |
+|---|---|---|---|
+| Employee portal | Employees | `/portal` | Raise tickets by service, a progress timeline (submitted, assigned to whom, in progress, resolved), the engineer's expected fix date, a chat with IT, *Waiting on you* (pauses the SLA), bell notifications, help center, Copilot |
+| Agent workspace | IT engineers | `/agent` | Only tickets of their own support groups (others return *not found*), queues sorted by priority, auto-assignment (category → group → least-loaded engineer), expected fix date, three tabs per ticket: *Employee chat* (reply vs internal note), *Requirements* (spare/part requests: requested → approved → ordered → received) and *Management report* (issue, root cause, fix, parts, time; optional AI draft, labelled, never saved without review) |
+| Management console | IT Manager and Owner (full access) | `/manage` | Clickable dashboard (every card, chart and number opens the tickets behind it), critical-issues banner (P1, SLA breached, open > 7 days), departments & teams view, approvals inbox (parts and automation; nobody approves their own request), reports with CSV export, reassignment, comments with a *Manager* badge, administration |
+
+Every ticket has an **Email** button that opens the mail app on the person's own computer
+(`mailto:`) with the right person, subject and ticket summary filled in. PraganyaDesk does not
+send the email itself, so no mail password or SMTP setup is needed.
 
 ## Principles
 - **No fake features.** A feature is listed as working only after it is implemented and tested.
@@ -44,7 +60,8 @@ and a React + TypeScript frontend. Details: [overview](docs/architecture/overvie
 | Database schema (45 tables), Alembic migration, DB-level safety rules | Done, tested against real Postgres + pgvector |
 | OpenAPI 3.1 contract, permission per operation | Done, implemented routes are contract-tested |
 | Auth: Argon2id, 15-min JWT + rotating refresh cookie (reuse detection), CSRF, lockout, rate limits, password reset, invitations, session list/revoke | Done, tested |
-| RBAC: Employee, IT Engineer, IT Admin; permission checked on every endpoint (test enumerates all routes) | Done, tested |
+| RBAC: Employee, IT Engineer, IT Manager, Owner; permission checked on every endpoint (test enumerates all routes); engineers scoped to their own support groups | Done, tested |
+| Three role portals, auto-assignment, expected fix date, part requests with approval, management reports (AI draft labelled), management drill-down, mailto Email buttons | Done, tested (API, vitest, Playwright) |
 | Tickets: create (idempotent), list with filters + cursor paging, state machine, assign, escalate, resolve, reopen, rating, comments and internal notes, attachments (type-sniffed), history, links | Done, tested |
 | SLA policies per priority (24x7), pause while waiting on user, at-risk / breached / met states | Done, tested |
 | Append-only audit log (DB trigger) with filters; in-app notifications with live updates (SSE) | Done, tested |
@@ -126,11 +143,16 @@ Or the whole stack in containers: `docker compose up --build`, then
 Three CMD windows, from the project folder (Docker Desktop running):
 
 ```bat
-scripts\windows\start-db.cmd    &rem Postgres + Redis in Docker
-scripts\windows\start-api.cmd   &rem migrations, then the API on 127.0.0.1:8000 (jobs run inline)
+scripts\windows\start-db.cmd      &rem Postgres + Redis in Docker
+scripts\windows\create-owner.cmd  &rem once: creates the Owner account (asks email, name, password)
+scripts\windows\start-api.cmd     &rem migrations + role sync, then the API on 127.0.0.1:8000
 scripts\windows\start-web.cmd   &rem the web app on http://localhost:5173
 scripts\windows\check.cmd       &rem health and response times; newest tickets
 ```
+
+`create-owner.cmd` (or `python -m nexops.owner`) asks for the password with hidden input and
+stores only its Argon2id hash in your local database; the password is never written to a file.
+Run it again to reset the Owner password.
 
 Use `127.0.0.1`, not `localhost`, in `DATABASE_URL` and `REDIS_URL`: Docker publishes the
 databases on IPv4 only, and on Windows each refused IPv6 attempt costs about two seconds.
@@ -140,7 +162,7 @@ All use the password you set in `SEED_DEMO_PASSWORD`. The seed refuses to create
 
 | Role | Email |
 |---|---|
-| IT Admin | priya.raman@demo.example.com |
+| IT Manager | priya.raman@demo.example.com |
 | IT Engineer | arjun.mehta@demo.example.com (and 7 more engineers) |
 | Employee | karthik.subramanian@demo.example.com (and 9 more employees) |
 
