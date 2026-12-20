@@ -5,11 +5,11 @@ set -eu
 echo "1/4 Database migrations"
 alembic upgrade head
 echo "2/4 Reference data (roles, permissions, categories)"
+python -m nexops.seed   # reference data only
 if [ "${ALLOW_DEMO_DATA:-false}" = "true" ] && [ -n "${SEED_DEMO_PASSWORD:-}" ]; then
   # Portfolio demo: SYNTHETIC demo users, tickets and KB articles (created once, labelled).
-  python -m nexops.seed --demo
-else
-  python -m nexops.seed   # reference data only
+  # A problem here (e.g. the demo password is rejected) is printed but never stops the API.
+  python -m nexops.seed --demo || echo "DEMO DATA NOT CREATED: see the message above."
 fi
 echo "3/4 Owner account (only the first time)"
 python -m nexops.owner --if-missing
