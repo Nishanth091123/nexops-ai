@@ -337,6 +337,13 @@ class Scripted:
 ECHO = Prompt(name="t", version=1, system="s", template="{text}")
 
 
+@pytest.fixture(autouse=True)
+def _no_retry_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    from nexops.ai_platform import gateway
+
+    monkeypatch.setattr(gateway, "RETRY_BACKOFF_SECONDS", 0.0)
+
+
 def _gateway(*providers: Scripted) -> tuple[LlmGateway, list[dict[str, Any]]]:
     rows: list[dict[str, Any]] = []
     return LlmGateway(list(providers), max_retries=1, sink=rows.append), rows
@@ -405,4 +412,24 @@ def test_gateway_stream_falls_back_only_before_first_token() -> None:
         )
     )
     assert out == ["a", "b"]
-    assert [r["outcome"] for r in rows] == ["error", "fallback"]
+    # A transient error is retried once on the same model, then the backup answers.
+    assert [r["outcome"] for r in rows] == ["error", "error", "fallback"]
+
+
+def test_overloaded_main_model_falls_back_and_missing_models_are_skipped() -> None:
+    busy = ProviderError("Gemini returned HTTP 503.", retryable=True)
+    missing = ProviderError("Gemini model not found (HTTP 404).", outcome="model_not_found")
+    main, gone, backup = (
+        Scripted("main", [busy]),
+        Scripted("gone", [missing]),
+        Scripted("b", ["ok"]),
+    )
+    gw, _rows = _gateway(main, gone, backup)
+    assert _gen(gw)[0] == "ok"
+    assert len(main.calls) == 2 and len(gone.calls) == 1  # retried once; 404 not retried
+    assert _gen(gw)[0] == "ok"
+    assert len(gone.calls) == 1  # a model the key cannot use is skipped from then on
+
+    gw2, _ = _gateway(Scripted("main", [busy]), Scripted("gone", [missing]))
+    with pytest.raises(AiUnavailable, match=r"HTTP 503\. Backup models were tried too"):
+        _gen(gw2)

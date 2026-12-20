@@ -44,6 +44,10 @@ class LlmResult:
     usage: Usage
 
 
+# Pause before retrying a transient error (overloaded / rate limited / timeout): 1.5 s, 3 s, ...
+RETRY_BACKOFF_SECONDS = 1.5
+
+
 class ProviderError(Exception):
     def __init__(self, message: str, *, outcome: str = "error", retryable: bool = False) -> None:
         super().__init__(message)
@@ -71,6 +75,8 @@ def _http_error(exc: Exception) -> ProviderError:
 
 
 def _status_error(resp: httpx.Response, provider: str) -> ProviderError:
+    if resp.status_code == 404:
+        return ProviderError(f"{provider} model not found (HTTP 404).", outcome="model_not_found")
     if resp.status_code == 429:
         return ProviderError(
             f"{provider} rate limit reached.", outcome="rate_limited", retryable=True
@@ -99,9 +105,11 @@ def _gemini_schema(schema: dict[str, Any]) -> dict[str, Any]:
 class GeminiProvider:
     name = "gemini"
 
-    def __init__(self, settings: Settings, client: httpx.Client | None = None) -> None:
+    def __init__(
+        self, settings: Settings, client: httpx.Client | None = None, *, model: str | None = None
+    ) -> None:
         api_key = present(settings.gemini_api_key, "GEMINI_API_KEY")
-        self.model = settings.gemini_model
+        self.model = model or settings.gemini_model
         self._base = settings.gemini_base_url.rstrip("/")
         self._headers = {"x-goog-api-key": api_key.get_secret_value()}
         self._client = client or httpx.Client(timeout=settings.llm_timeout_seconds)
@@ -321,6 +329,8 @@ class LlmGateway:
         self.providers = providers
         self.max_retries = max_retries
         self.sink = sink or _db_usage_sink
+        # Models the provider answered 404 for: skipped from then on (per process).
+        self._missing_models: set[str] = set()
 
     @property
     def configured(self) -> bool:
@@ -382,8 +392,13 @@ class LlmGateway:
         self._require()
         user = redact(prompt.render(**values))
         last: ProviderError | None = None
+        first: ProviderError | None = None
         for index, provider in enumerate(self.providers):
-            for _attempt in range(self.max_retries + 1):
+            if provider.model in self._missing_models:
+                continue
+            for attempt in range(self.max_retries + 1):
+                if attempt:
+                    time.sleep(RETRY_BACKOFF_SECONDS * attempt)
                 started = time.monotonic()
                 try:
                     result = provider.generate(
@@ -426,6 +441,9 @@ class LlmGateway:
                         detail=str(exc),
                     )
                     last = exc
+                    first = first or exc
+                    if exc.outcome == "model_not_found":
+                        self._missing_models.add(provider.model)
                     if not exc.retryable:
                         break
                     continue
@@ -440,9 +458,7 @@ class LlmGateway:
                     outcome="fallback" if index else "ok",
                 )
                 return output, result
-        raise AiUnavailable(
-            f"The AI service is unavailable right now: {last}" if last else "AI unavailable."
-        )
+        raise AiUnavailable(_unavailable_message(first, last, len(self.providers)))
 
     def stream(
         self,
@@ -458,7 +474,19 @@ class LlmGateway:
         self._require()
         user = redact(prompt.render(**values))
         last: ProviderError | None = None
-        for index, provider in enumerate(self.providers):
+        first: ProviderError | None = None
+        attempts = [
+            (index, provider, attempt)
+            for index, provider in enumerate(self.providers)
+            for attempt in range(self.max_retries + 1)
+        ]
+        for index, provider, attempt in attempts:
+            if provider.model in self._missing_models:
+                continue
+            if attempt and (last is None or not last.retryable):
+                continue  # only transient errors (overloaded, rate limit, timeout) are retried
+            if attempt:
+                time.sleep(RETRY_BACKOFF_SECONDS * attempt)
             started = time.monotonic()
             usage = Usage()
             emitted = False
@@ -469,6 +497,9 @@ class LlmGateway:
                     emitted = True
                     yield delta
             except ProviderError as exc:
+                first = first or exc
+                if exc.outcome == "model_not_found":
+                    self._missing_models.add(provider.model)
                 log.warning(
                     "llm_stream_failed",
                     provider=provider.name,
@@ -500,9 +531,19 @@ class LlmGateway:
                 outcome="fallback" if index else "ok",
             )
             return
-        raise AiUnavailable(
-            f"The AI service is unavailable right now: {last}" if last else "AI unavailable."
-        )
+        raise AiUnavailable(_unavailable_message(first, last, len(self.providers)))
+
+
+def _unavailable_message(
+    first: ProviderError | None, last: ProviderError | None, providers: int
+) -> str:
+    """Name the main model's error (the useful one), and say when backups were also tried."""
+    if first is None:
+        return "AI unavailable."
+    tried = (
+        f" Backup models were tried too ({last})." if providers > 1 and last is not first else ""
+    )
+    return f"The AI service is unavailable right now: {first}{tried}"
 
 
 def _strip_fences(text: str) -> str:
@@ -529,6 +570,10 @@ def get_gateway(settings: Settings | None = None) -> LlmGateway:
     providers: list[Provider] = []
     if settings.gemini_api_key:
         providers.append(GeminiProvider(settings))
+        # Backup Gemini models for when the main one is overloaded (HTTP 503) or rate limited.
+        for model in settings.gemini_fallback_models:
+            if model and model != settings.gemini_model:
+                providers.append(GeminiProvider(settings, model=model))
     if settings.fallback_llm_base_url and settings.fallback_llm_model:
         providers.append(OpenAICompatibleProvider(settings))
     return LlmGateway(providers, max_retries=settings.llm_max_retries)

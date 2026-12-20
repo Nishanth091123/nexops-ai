@@ -73,6 +73,11 @@ class Settings(BaseSettings):
     # 2.5 models are no longer offered to new API keys; 3.8 Flash is the current stable Flash.
     gemini_model: str = "gemini-3.8-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    # Tried in order when the main model is overloaded or rate limited; a model the key cannot
+    # use (HTTP 404) is skipped. JSON list in the environment, e.g. ["gemini-3.5-flash"].
+    gemini_fallback_models: list[str] = Field(
+        default_factory=lambda: ["gemini-3.5-flash", "gemini-2.5-flash"]
+    )
     fallback_llm_base_url: str | None = (
         None  # OpenAI-compatible, e.g. Ollama http://localhost:11434
     )
