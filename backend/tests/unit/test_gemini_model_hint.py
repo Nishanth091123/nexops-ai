@@ -43,3 +43,29 @@ def test_unknown_model_lists_available_flash_models(monkeypatch: pytest.MonkeyPa
     assert "gemini-9-flash was not found" in row["detail"]
     assert "gemini-3.5-flash, gemini-3.1-flash-lite" in row["detail"]
     assert "tts" not in row["detail"]
+
+
+def test_live_check_reports_each_model_and_names_a_working_backup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nexops.ai_platform import gateway
+
+    def fake_post(self: Any, url: str, **_: Any) -> httpx.Response:
+        req = httpx.Request("POST", url)
+        if "gemini-3.8-flash" in url:
+            body = {"error": {"code": 503, "message": "The model is overloaded. Try later."}}
+            return httpx.Response(503, json=body, request=req)
+        reply = {"candidates": [{"content": {"parts": [{"text": "OK"}]}}]}
+        return httpx.Response(200, json=reply, request=req)
+
+    monkeypatch.setattr(
+        integrations.httpx,
+        "get",
+        lambda url, **_: httpx.Response(200, request=httpx.Request("GET", url)),
+    )
+    monkeypatch.setattr(gateway.httpx.Client, "post", fake_post)
+    settings = Settings(gemini_api_key="k", gemini_model="gemini-3.8-flash")  # type: ignore[arg-type]
+    row = integrations.test("gemini", settings)
+    assert row["status"] == "configured"
+    assert "backup gemini-3.5-flash works" in row["detail"]
+    assert "HTTP 503: The model is overloaded" in row["detail"]

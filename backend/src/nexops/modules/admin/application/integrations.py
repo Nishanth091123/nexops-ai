@@ -112,6 +112,46 @@ def _gemini_flash_models(settings: Settings, api_key: str) -> list[str]:
     return sorted(flash, reverse=True)[:8]
 
 
+def _gemini_live_check(settings: Settings) -> dict[str, Any]:
+    """Ask each configured Gemini model for a one-word answer and report every result.
+
+    Listing a model only proves the name exists; this shows which models actually answer
+    right now (an overloaded model returns HTTP 503), so the admin can pick a working one.
+    """
+    from nexops.ai_platform.gateway import GeminiProvider, ProviderError
+
+    models = [settings.gemini_model] + [
+        m for m in settings.gemini_fallback_models if m and m != settings.gemini_model
+    ]
+    results: list[str] = []
+    working: list[str] = []
+    for model in models:
+        provider = GeminiProvider(settings, model=model)
+        try:
+            provider.generate(
+                "Reply with the single word OK.",
+                "ping",
+                schema=None,
+                params={"max_output_tokens": 64},
+            )
+        except ProviderError as exc:
+            results.append(f"{model}: {exc}")
+            continue
+        working.append(model)
+        results.append(f"{model}: answered")
+    summary = " | ".join(results)
+    if not working:
+        return _row("gemini", "error", f"No Gemini model answered. {summary}", True)
+    if working[0] != settings.gemini_model:
+        return _row(
+            "gemini",
+            "configured",
+            f"Main model is not answering; backup {working[0]} works. {summary}",
+            True,
+        )
+    return _row("gemini", "configured", f"Key accepted and answering. {summary}", True)
+
+
 def test(key: str, settings: Settings) -> dict[str, Any]:
     row = status_of(key, settings)
     if row["status"] != "configured":
@@ -142,12 +182,7 @@ def test(key: str, settings: Settings) -> dict[str, Any]:
                     f"Gemini answered HTTP {resp.status_code}. Check the key and model name.",
                     True,
                 )
-            return _row(
-                key,
-                "configured",
-                f"Key accepted; model {settings.gemini_model} is available.",
-                True,
-            )
+            return _gemini_live_check(settings)
         if key == "fallback_llm":
             base = (settings.fallback_llm_base_url or "").rstrip("/")
             url = (base if base.endswith("/v1") else base + "/v1") + "/models"

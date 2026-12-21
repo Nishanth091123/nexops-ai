@@ -229,7 +229,11 @@ def test_gemini_3_asks_for_light_thinking_with_its_own_token_headroom() -> None:
         _settings(gemini_api_key="k", gemini_model="gemini-2.5-flash"), client=_client(handler)
     )
     older.generate("s", "u", schema=None, params={"temperature": 0.1, "max_output_tokens": 512})
-    assert bodies[1]["generationConfig"] == {"maxOutputTokens": 512, "temperature": 0.1}
+    assert bodies[1]["generationConfig"] == {
+        "maxOutputTokens": 512 + GeminiProvider.THINKING_HEADROOM,
+        "temperature": 0.1,
+        "thinkingConfig": {"thinkingBudget": 0},  # 2.5 Flash answers without thinking
+    }
 
 
 def test_gemini_retries_once_without_thinking_level_when_the_model_rejects_it() -> None:

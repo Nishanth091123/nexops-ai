@@ -74,17 +74,35 @@ def _http_error(exc: Exception) -> ProviderError:
     return ProviderError(f"Could not reach the AI provider ({type(exc).__name__}).", retryable=True)
 
 
+def _provider_reason(resp: httpx.Response) -> str:
+    """The provider's own short explanation (e.g. "The model is overloaded"), never the key."""
+    try:
+        error = resp.json().get("error") or {}
+        message = str(error.get("message") or error.get("status") or "")
+    except (ValueError, AttributeError):
+        message = ""
+    message = " ".join(message.split())[:160]
+    return f": {message}" if message else ""
+
+
 def _status_error(resp: httpx.Response, provider: str) -> ProviderError:
+    reason = _provider_reason(resp)
     if resp.status_code == 404:
-        return ProviderError(f"{provider} model not found (HTTP 404).", outcome="model_not_found")
+        return ProviderError(
+            f"{provider} model not found (HTTP 404){reason}.", outcome="model_not_found"
+        )
     if resp.status_code == 429:
         return ProviderError(
-            f"{provider} rate limit reached.", outcome="rate_limited", retryable=True
+            f"{provider} rate limit reached (HTTP 429){reason}.",
+            outcome="rate_limited",
+            retryable=True,
         )
     if resp.status_code >= 500:
-        return ProviderError(f"{provider} returned HTTP {resp.status_code}.", retryable=True)
+        return ProviderError(
+            f"{provider} returned HTTP {resp.status_code}{reason}.", retryable=True
+        )
     # 400/401/403/404: wrong key, model name or request; retrying will not help.
-    return ProviderError(f"{provider} rejected the request (HTTP {resp.status_code}).")
+    return ProviderError(f"{provider} rejected the request (HTTP {resp.status_code}){reason}.")
 
 
 def _gemini_schema(schema: dict[str, Any]) -> dict[str, Any]:
@@ -123,14 +141,24 @@ class GeminiProvider:
 
     @property
     def _thinking_model(self) -> bool:
-        return self.model.startswith("gemini-3")
+        return self.model.startswith(("gemini-3", "gemini-2.5"))
+
+    def _thinking_config(self) -> dict[str, Any] | None:
+        if self.model.startswith("gemini-3"):
+            return {"thinkingLevel": self.THINKING_LEVEL}
+        if self.model.startswith("gemini-2.5-flash"):
+            return {"thinkingBudget": 0}  # 2.5 Flash can skip thinking; fastest answers
+        return None  # 2.5 Pro must think: it only gets the extra token headroom
 
     def _body(self, system: str, user: str, params: dict[str, Any]) -> dict[str, Any]:
         config: dict[str, Any] = {"maxOutputTokens": params.get("max_output_tokens", 2048)}
         if self._thinking_model:
             config["maxOutputTokens"] += self.THINKING_HEADROOM
-            if self._send_thinking_level:
-                config["thinkingConfig"] = {"thinkingLevel": self.THINKING_LEVEL}
+            if not self.model.startswith("gemini-3"):
+                config["temperature"] = params.get("temperature", 0.2)
+            thinking = self._thinking_config()
+            if thinking and self._send_thinking_level:
+                config["thinkingConfig"] = thinking
         else:
             config["temperature"] = params.get("temperature", 0.2)
         return {
