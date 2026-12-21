@@ -74,9 +74,14 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.8-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     # Tried in order when the main model is overloaded or rate limited; a model the key cannot
-    # use (HTTP 404) is skipped. JSON list in the environment, e.g. ["gemini-3.5-flash"].
+    # use (HTTP 404) is skipped. JSON list in the environment, e.g. ["gemini-3.5-flash-lite"].
+    # (2.5 models are not offered to new API keys: Google answers 404 for them.)
     gemini_fallback_models: list[str] = Field(
-        default_factory=lambda: ["gemini-3.5-flash", "gemini-2.5-flash"]
+        default_factory=lambda: [
+            "gemini-3.5-flash-lite",
+            "gemini-3.5-flash",
+            "gemini-3.1-flash-lite",
+        ]
     )
     fallback_llm_base_url: str | None = (
         None  # OpenAI-compatible, e.g. Ollama http://localhost:11434

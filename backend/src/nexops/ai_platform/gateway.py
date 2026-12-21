@@ -81,7 +81,7 @@ def _provider_reason(resp: httpx.Response) -> str:
         message = str(error.get("message") or error.get("status") or "")
     except (ValueError, AttributeError):
         message = ""
-    message = " ".join(message.split())[:160]
+    message = " ".join(message.split())[:160].rstrip(".")
     return f": {message}" if message else ""
 
 

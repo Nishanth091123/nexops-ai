@@ -67,5 +67,5 @@ def test_live_check_reports_each_model_and_names_a_working_backup(
     settings = Settings(gemini_api_key="k", gemini_model="gemini-3.8-flash")  # type: ignore[arg-type]
     row = integrations.test("gemini", settings)
     assert row["status"] == "configured"
-    assert "backup gemini-3.5-flash works" in row["detail"]
-    assert "HTTP 503: The model is overloaded" in row["detail"]
+    assert "backup gemini-3.5-flash-lite works" in row["detail"]
+    assert "HTTP 503: The model is overloaded. Try later |" in row["detail"]
